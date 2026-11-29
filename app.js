@@ -1,4 +1,4 @@
-/* app.js - Lightweight BOM Tools 3.0v patch2 Task Pane Controller */
+/* app.js - Lightweight BOM Tools 4.0v Task Pane Controller */
 (() => {
   "use strict";
 
@@ -30,7 +30,29 @@
     sessionEvents: [],
     toastTimer: null,
     toastPaused: false,
-    busy: false
+    busy: false,
+    fastener: {
+      open: false,
+      sheetName: "",
+      row: null,
+      description: "",
+      queue: [],
+      category: "bolt",
+      mSize: "M20",
+      boltType: "hex_half",
+      lengthVal: "60",
+      customLen: "",
+      withNut: true,
+      nutType: "hex_old",
+      nutQty: 1,
+      washerType: "none",
+      washerQty: 1,
+      nutOnlyType: "hex_old",
+      washerOnlyType: "plain",
+      autoPrompt: (() => {
+        try { return localStorage.getItem("bomFastenerAutoPrompt") !== "0"; } catch { return true; }
+      })()
+    }
   };
 
   /* ---------------- UI Helpers ---------------- */
@@ -270,6 +292,18 @@
       }
       state.savedPool = await window.BomStore.getAvailableMaterialPool(state.materials);
       renderAll();
+      if (typeof Excel !== "undefined" && window.BomSheets.setFastenerAutoPrompt) {
+        window.BomSheets.setFastenerAutoPrompt(state.fastener.autoPrompt, (hit) => {
+          if (state.busy || state.fastener.open) return;
+          openFastenerModal({
+            sheetName: hit.sheetName,
+            row: hit.row,
+            mSize: hit.mSize,
+            description: hit.description,
+            queue: []
+          });
+        });
+      }
     } catch (err) {
       showGlobalMsg(err?.message || String(err), "err");
     }
@@ -812,6 +846,253 @@
       showGlobalMsg(`Could not open copy automatically (${err?.message || err}). Use File → Save a Copy in Excel.`, "warn");
     } finally {
       setBusy(false);
+    }
+  }
+
+  /* ---------------- Metric Fastener Configuration Prompt (ITA Chart) ---------------- */
+  function syncFastenerDropdowns() {
+    const F = window.BomFasteners;
+    if (!F) return;
+    const fm = state.fastener;
+
+    // M-Size dropdown
+    const selSize = $("selFmSize");
+    if (!selSize.options.length) {
+      selSize.innerHTML = F.DATA.sizes.map((s) => `<option value="${escHtml(s)}">${escHtml(s)}</option>`).join("");
+    }
+    if (!F.DATA.sizes.includes(fm.mSize)) fm.mSize = "M20";
+    selSize.value = fm.mSize;
+
+    // Mode tabs
+    document.querySelectorAll("[data-fm-cat]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.fmCat === fm.category);
+    });
+
+    const isBolt = fm.category === "bolt";
+    const isNut = fm.category === "nut";
+    const isWasher = fm.category === "washer";
+
+    $("wrapFmLen").classList.toggle("hidden", !isBolt);
+    $("wrapFmBoltType").classList.toggle("hidden", !isBolt);
+    $("wrapFmNutOpt").classList.toggle("hidden", !isBolt);
+    $("wrapFmWasherOpt").classList.toggle("hidden", !isBolt);
+    $("wrapFmNutOnlyType").classList.toggle("hidden", !isNut);
+    $("wrapFmWasherOnlyType").classList.toggle("hidden", !isWasher);
+
+    if (isBolt) {
+      const boltTypes = F.getBoltTypesForSize(fm.mSize);
+      const selBt = $("selFmBoltType");
+      if (boltTypes.length) {
+        if (!boltTypes.some((b) => b.id === fm.boltType)) fm.boltType = boltTypes[0].id;
+        selBt.innerHTML = boltTypes.map((b) => `<option value="${escHtml(b.id)}">${escHtml(b.label)}</option>`).join("");
+        selBt.value = fm.boltType;
+      } else {
+        selBt.innerHTML = '<option value="">No metric bolt chart for this M-size</option>';
+      }
+
+      const activeBt = boltTypes.find((b) => b.id === fm.boltType) || null;
+      const supportsNut = activeBt ? !!activeBt.supportsNut : false;
+      if (!supportsNut) fm.withNut = false;
+      $("wrapFmNutOpt").classList.toggle("hidden", !supportsNut);
+      $("btnFmWithNut").classList.toggle("active", fm.withNut);
+      $("btnFmWithoutNut").classList.toggle("active", !fm.withNut);
+      $("wrapFmNutSpec").classList.toggle("hidden", !fm.withNut);
+
+      // Lengths for boltType + mSize
+      const lens = activeBt ? F.getBoltLengths(activeBt.id, fm.mSize, fm.withNut) : [];
+      const selLen = $("selFmLen");
+      const lenOpts = lens.map((l) => `<option value="${l}">${l} mm</option>`);
+      lenOpts.push('<option value="custom">Custom mm...</option>');
+      selLen.innerHTML = lenOpts.join("");
+      if (fm.lengthVal !== "custom" && !lens.includes(Number(fm.lengthVal))) {
+        // Pick a practical default near 50–60mm or middle length
+        const pref = lens.find((l) => l >= 50) || lens[Math.floor(lens.length / 2)] || lens[0];
+        fm.lengthVal = pref ? String(pref) : "custom";
+      }
+      selLen.value = fm.lengthVal;
+      $("wrapFmCustomLen").classList.toggle("hidden", fm.lengthVal !== "custom");
+
+      // Nut types for mSize
+      const nutTypes = F.getNutTypesForSize(fm.mSize);
+      const selNt = $("selFmNutType");
+      if (nutTypes.length) {
+        const defNut = activeBt?.defaultNut || "hex_old";
+        if (!nutTypes.some((n) => n.id === fm.nutType)) {
+          fm.nutType = nutTypes.some((n) => n.id === defNut) ? defNut : nutTypes[0].id;
+        }
+        selNt.innerHTML = nutTypes.map((n) => `<option value="${escHtml(n.id)}">${escHtml(n.label)}</option>`).join("");
+        selNt.value = fm.nutType;
+      } else {
+        selNt.innerHTML = '<option value="hex_old">Standard Hex Nut</option>';
+      }
+      $("selFmNutQty").value = String(fm.nutQty || 1);
+
+      // Washer types (optional)
+      const washerTypes = F.getWasherTypesForSize(fm.mSize);
+      const selWt = $("selFmWasherType");
+      const wOpts = ['<option value="none">No washer</option>']
+        .concat(washerTypes.map((w) => `<option value="${escHtml(w.id)}">${escHtml(w.label)}</option>`));
+      selWt.innerHTML = wOpts.join("");
+      if (fm.washerType !== "none" && !washerTypes.some((w) => w.id === fm.washerType)) {
+        fm.washerType = "none";
+      }
+      selWt.value = fm.washerType;
+      $("wrapFmWasherQty").classList.toggle("hidden", fm.washerType === "none");
+      $("selFmWasherQty").value = String(fm.washerQty || 1);
+    } else {
+      $("wrapFmCustomLen").classList.add("hidden");
+    }
+
+    if (isNut) {
+      const nutTypes = F.getNutTypesForSize(fm.mSize);
+      const selNo = $("selFmNutOnlyType");
+      if (nutTypes.length) {
+        if (!nutTypes.some((n) => n.id === fm.nutOnlyType)) fm.nutOnlyType = nutTypes[0].id;
+        selNo.innerHTML = nutTypes.map((n) => `<option value="${escHtml(n.id)}">${escHtml(n.label)}</option>`).join("");
+        selNo.value = fm.nutOnlyType;
+      } else {
+        selNo.innerHTML = '<option value="">No nut chart for this M-size</option>';
+      }
+    }
+
+    if (isWasher) {
+      const washerTypes = F.getWasherTypesForSize(fm.mSize);
+      const selWo = $("selFmWasherOnlyType");
+      if (washerTypes.length) {
+        if (!washerTypes.some((w) => w.id === fm.washerOnlyType)) fm.washerOnlyType = washerTypes[0].id;
+        selWo.innerHTML = washerTypes.map((w) => `<option value="${escHtml(w.id)}">${escHtml(w.label)}</option>`).join("");
+        selWo.value = fm.washerOnlyType;
+      } else {
+        selWo.innerHTML = '<option value="">No washer chart for this M-size</option>';
+      }
+    }
+
+    updateFastenerPreview();
+  }
+
+  function computeActiveFastener() {
+    const F = window.BomFasteners;
+    if (!F) return null;
+    const fm = state.fastener;
+    const lengthMm = fm.lengthVal === "custom" ? Number(fm.customLen) : Number(fm.lengthVal);
+    return F.calculateFastener({
+      category: fm.category,
+      mSize: fm.mSize,
+      boltType: fm.boltType,
+      lengthMm,
+      withNut: fm.withNut,
+      nutType: fm.category === "nut" ? fm.nutOnlyType : fm.nutType,
+      nutQty: fm.nutQty,
+      washerType: fm.category === "washer" ? fm.washerOnlyType : fm.washerType,
+      washerQty: fm.washerQty
+    });
+  }
+
+  function updateFastenerPreview() {
+    const fm = state.fastener;
+    const calc = computeActiveFastener();
+    const hint = $("fmHint");
+    const btn = $("btnFmApply");
+
+    if (!calc) {
+      $("fmWeightPc").textContent = "—";
+      $("fmWeight100").textContent = "—";
+      $("fmResolvedName").textContent = "Select a valid metric fastener combination";
+      $("fmBreakdown").textContent = "Enter a positive length (mm) or choose an available type for this M-size.";
+      hint.textContent = fm.category === "bolt" && fm.lengthVal === "custom"
+        ? "Enter a bolt length greater than 0 mm."
+        : "No ITA Fasteners chart entry for this M-size in the chosen category.";
+      hint.classList.remove("hidden");
+      btn.disabled = true;
+      return;
+    }
+
+    hint.classList.add("hidden");
+    btn.disabled = state.busy;
+    $("fmWeightPc").textContent = `${calc.pieceWeightKg.toFixed(4)} kg/pc`;
+    $("fmWeight100").textContent = `${calc.kgPer100.toFixed(3)} kg / 100 pcs`;
+    $("fmResolvedName").textContent = calc.materialName;
+
+    const parts = [];
+    if (calc.boltKgPer100 > 0) parts.push(`Bolt: ${(calc.boltKgPer100 / 100).toFixed(4)} kg`);
+    if (calc.nutKgPer100 > 0) parts.push(`Nut: ${(calc.nutKgPer100 / 100).toFixed(4)} kg`);
+    if (calc.washerKgPer100 > 0) parts.push(`Washer: ${(calc.washerKgPer100 / 100).toFixed(4)} kg`);
+    $("fmBreakdown").textContent = `${parts.join(" + ")} · ${calc.sourceNote}`;
+
+    const hasRow = !!(fm.sheetName && fm.row);
+    const qRem = fm.queue.length;
+    btn.textContent = hasRow
+      ? (qRem > 0 ? `Apply to Row ${fm.row} (Next ${qRem})` : `Apply to Row ${fm.row}`)
+      : "Add to Master Materials";
+  }
+
+  function openFastenerModal(opts = {}) {
+    const fm = state.fastener;
+    fm.open = true;
+    fm.sheetName = opts.sheetName || "";
+    fm.row = Number.isInteger(opts.row) ? opts.row : null;
+    fm.description = opts.description || "";
+    fm.queue = Array.isArray(opts.queue) ? opts.queue : [];
+    if (opts.mSize) fm.mSize = opts.mSize;
+    if (opts.category) fm.category = opts.category;
+    else fm.category = "bolt";
+
+    const targetBits = [];
+    if (fm.sheetName && fm.row) {
+      targetBits.push(`${fm.sheetName} · Row ${fm.row}`);
+      if (fm.description) targetBits.push(fm.description);
+    } else {
+      targetBits.push("Add directly to Master Unique Materials");
+    }
+    if (fm.queue.length > 0) targetBits.push(`+${fm.queue.length} more pending`);
+    $("fmTarget").textContent = targetBits.join(" · ");
+
+    $("fastenerModal").classList.remove("hidden");
+    syncFastenerDropdowns();
+  }
+
+  function closeFastenerModal() {
+    state.fastener.open = false;
+    state.fastener.queue = [];
+    $("fastenerModal").classList.add("hidden");
+  }
+
+  async function launchFastenerConfigurator() {
+    if (!window.BomFasteners) {
+      showGlobalMsg("Fasteners chart module is not loaded.", "err");
+      return;
+    }
+    if (!state.wb.hasMaster && typeof Excel !== "undefined") {
+      showGlobalMsg("Import the BOM template first before adding fasteners.", "warn");
+      return;
+    }
+    if (typeof Excel === "undefined") {
+      openFastenerModal({ mSize: "M20" });
+      return;
+    }
+    try {
+      const scan = await window.BomSheets.scanPendingFastenerRows();
+      if (scan.pendingRows.length > 0) {
+        const [first, ...rest] = scan.pendingRows;
+        openFastenerModal({
+          sheetName: first.sheetName,
+          row: first.row,
+          mSize: first.mSize,
+          description: first.description,
+          queue: rest
+        });
+      } else if (scan.isBomSheet && scan.activeRow) {
+        const activeM = window.BomFasteners.parseMTrigger(scan.activeMaterial) || "M20";
+        openFastenerModal({
+          sheetName: scan.sheetName,
+          row: scan.activeRow,
+          mSize: activeM
+        });
+      } else {
+        openFastenerModal({ mSize: "M20" });
+      }
+    } catch (err) {
+      showGlobalMsg(err?.message || String(err), "err");
     }
   }
 
@@ -1494,6 +1775,182 @@
         showGlobalMsg(`Repaired Purchase-List name formulas on ${res.fixedCount} plain sheet(s).`, "ok");
       } catch (err) {
         appendConvLog(`Error: ${err?.message || err}`);
+        showGlobalMsg(err?.message || String(err), "err");
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    // Metric Fasteners (ITA Weight Chart) controls & Prompt Modal
+    $("chkFastenerAutoPrompt").checked = state.fastener.autoPrompt;
+    $("chkFastenerAutoPrompt").addEventListener("change", async (e) => {
+      state.fastener.autoPrompt = !!e.target.checked;
+      try { localStorage.setItem("bomFastenerAutoPrompt", state.fastener.autoPrompt ? "1" : "0"); } catch { /* ignore */ }
+      if (typeof Excel !== "undefined" && window.BomSheets.setFastenerAutoPrompt) {
+        await window.BomSheets.setFastenerAutoPrompt(state.fastener.autoPrompt, (hit) => {
+          if (state.busy || state.fastener.open) return;
+          openFastenerModal({
+            sheetName: hit.sheetName,
+            row: hit.row,
+            mSize: hit.mSize,
+            description: hit.description,
+            queue: []
+          });
+        });
+      }
+      showGlobalMsg(
+        state.fastener.autoPrompt
+          ? "Auto-prompt enabled when picking Metric Bolt/Nut M-sizes in BOM column C."
+          : "Auto-prompt paused. You can still configure bolts anytime via Configure Bolt / Nut.",
+        "ok"
+      );
+    });
+
+    $("btnHomeFastener").addEventListener("click", launchFastenerConfigurator);
+    $("btnOpenFastener").addEventListener("click", launchFastenerConfigurator);
+
+    $("btnLoadFastenerTriggers").addEventListener("click", async () => {
+      if (!state.wb.hasMaster) {
+        showGlobalMsg("Import the BOM template first.", "warn");
+        return;
+      }
+      setBusy(true);
+      try {
+        const res = await window.BomSheets.ensureFastenerTriggersInWorkbook();
+        if (!res.added.length) {
+          showGlobalMsg("All Metric Bolt/Nut M-sizes (M3–M64) are already in your dropdown.", "ok");
+        } else {
+          await persistAfterMaterialChange(res.added.map((m) => ({ type: "added", material: m })));
+          renderAll();
+          showGlobalMsg(`Added ${res.added.length} Metric Bolt/Nut M-size entries to your BOM dropdown.`, "ok");
+        }
+      } catch (err) {
+        showGlobalMsg(err?.message || String(err), "err");
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    $("btnFmClose").addEventListener("click", closeFastenerModal);
+    $("btnFmCancel").addEventListener("click", closeFastenerModal);
+    $("fastenerModal").addEventListener("click", (e) => {
+      if (e.target === $("fastenerModal")) closeFastenerModal();
+    });
+
+    document.querySelectorAll("[data-fm-cat]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.fastener.category = b.dataset.fmCat;
+        syncFastenerDropdowns();
+      });
+    });
+
+    $("selFmSize").addEventListener("change", (e) => {
+      state.fastener.mSize = e.target.value;
+      syncFastenerDropdowns();
+    });
+
+    $("selFmBoltType").addEventListener("change", (e) => {
+      state.fastener.boltType = e.target.value;
+      const bt = window.BomFasteners?.DATA.boltTypes.find((b) => b.id === state.fastener.boltType);
+      if (bt && bt.defaultNut) state.fastener.nutType = bt.defaultNut;
+      syncFastenerDropdowns();
+    });
+
+    $("selFmLen").addEventListener("change", (e) => {
+      state.fastener.lengthVal = e.target.value;
+      $("wrapFmCustomLen").classList.toggle("hidden", state.fastener.lengthVal !== "custom");
+      updateFastenerPreview();
+    });
+
+    $("inpFmCustomLen").addEventListener("input", (e) => {
+      state.fastener.customLen = e.target.value;
+      updateFastenerPreview();
+    });
+
+    $("btnFmWithNut").addEventListener("click", () => {
+      state.fastener.withNut = true;
+      syncFastenerDropdowns();
+    });
+
+    $("btnFmWithoutNut").addEventListener("click", () => {
+      state.fastener.withNut = false;
+      syncFastenerDropdowns();
+    });
+
+    $("selFmNutType").addEventListener("change", (e) => {
+      state.fastener.nutType = e.target.value;
+      updateFastenerPreview();
+    });
+
+    $("selFmNutQty").addEventListener("change", (e) => {
+      state.fastener.nutQty = Number(e.target.value) || 1;
+      updateFastenerPreview();
+    });
+
+    $("selFmWasherType").addEventListener("change", (e) => {
+      state.fastener.washerType = e.target.value;
+      $("wrapFmWasherQty").classList.toggle("hidden", state.fastener.washerType === "none");
+      updateFastenerPreview();
+    });
+
+    $("selFmWasherQty").addEventListener("change", (e) => {
+      state.fastener.washerQty = Number(e.target.value) || 1;
+      updateFastenerPreview();
+    });
+
+    $("selFmNutOnlyType").addEventListener("change", (e) => {
+      state.fastener.nutOnlyType = e.target.value;
+      updateFastenerPreview();
+    });
+
+    $("selFmWasherOnlyType").addEventListener("change", (e) => {
+      state.fastener.washerOnlyType = e.target.value;
+      updateFastenerPreview();
+    });
+
+    $("btnFmApply").addEventListener("click", async () => {
+      const calc = computeActiveFastener();
+      if (!calc) return;
+      const fm = state.fastener;
+      const targetSheet = fm.sheetName;
+      const targetRow = fm.row;
+      const remainingQueue = [...fm.queue];
+
+      setBusy(true);
+      try {
+        const res = await window.BomSheets.applyFastenerToBomRow({
+          sheetName: targetSheet,
+          row: targetRow,
+          fastenerResult: calc
+        });
+        if (res.addedMaterial) {
+          await persistAfterMaterialChange([{ type: "added", material: calc.masterEntry }]);
+        } else {
+          state.materials = res.rows;
+          state.categories = res.categories;
+        }
+        renderAll();
+
+        if (remainingQueue.length > 0) {
+          const [next, ...rest] = remainingQueue;
+          showGlobalMsg(`Applied "${calc.materialName}" (${calc.pieceWeightKg} kg/pc) to Row ${targetRow}.`, "ok");
+          openFastenerModal({
+            sheetName: next.sheetName,
+            row: next.row,
+            mSize: next.mSize,
+            description: next.description,
+            queue: rest
+          });
+        } else {
+          closeFastenerModal();
+          showGlobalMsg(
+            res.updatedRow
+              ? `Applied "${calc.materialName}" (${calc.pieceWeightKg} kg/pc) to ${targetSheet} Row ${targetRow}.`
+              : `Added "${calc.materialName}" (${calc.pieceWeightKg} kg/pc) to Master Materials.`,
+            "ok"
+          );
+        }
+      } catch (err) {
         showGlobalMsg(err?.message || String(err), "err");
       } finally {
         setBusy(false);

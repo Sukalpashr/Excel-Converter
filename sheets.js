@@ -1,4 +1,4 @@
-/* sheets.js - Lightweight Excel Workbook, Template Import, Lag-Free Sheet Creation, Materials & Repair Engine (3.0v patch2) */
+/* sheets.js - Lightweight Excel Workbook, Template Import, Lag-Free Sheet Creation, Materials & Repair Engine (4.0v) */
 (() => {
   "use strict";
 
@@ -1477,6 +1477,239 @@
     }
   }
 
+  /* ---------------- Metric Fasteners (ITA Chart) BOM Integration ----------------
+   * Zero ws.onChanged hooks! Uses on-demand BOM scanning plus an optional lightweight
+   * Column-C selection watcher that makes ZERO Excel.run() calls while typing in any
+   * other column — it only reads a single cell (C<row>) after the user leaves Column C
+   * (e.g., pressing Enter/Tab after picking "Metric Bolt/Nut M20" from the dropdown).
+   */
+  const fastenerWatch = {
+    enabled: false,
+    onTrigger: null,
+    activeSheetName: "",
+    selHandler: null,
+    actHandler: null,
+    pendingColC: null,
+    debounceTimer: null
+  };
+
+  function parseSingleColC(address) {
+    // Handles "C12", "Sheet1!C12", "'My Sheet'!C12"
+    const s = String(address || "").trim();
+    const cell = s.includes("!") ? s.split("!").pop() : s;
+    const m = /^([A-Z]+)(\d+)$/i.exec(cell || "");
+    if (!m) return null;
+    if (m[1].toUpperCase() !== "C") return null;
+    const row = parseInt(m[2], 10);
+    return row >= 6 ? row : null;
+  }
+
+  async function detachSelectionHandler() {
+    clearTimeout(fastenerWatch.debounceTimer);
+    fastenerWatch.pendingColC = null;
+    if (fastenerWatch.selHandler) {
+      const h = fastenerWatch.selHandler;
+      fastenerWatch.selHandler = null;
+      try {
+        await runExcel(async (context) => {
+          h.remove();
+          await context.sync();
+        });
+      } catch { /* ignore */ }
+    }
+    fastenerWatch.activeSheetName = "";
+  }
+
+  async function attachActiveSheetSelectionHandler() {
+    await detachSelectionHandler();
+    if (!fastenerWatch.enabled || typeof Excel === "undefined" || !window.BomFasteners) return;
+    try {
+      await runExcel(async (context) => {
+        const ws = context.workbook.worksheets.getActiveWorksheet();
+        ws.load("name");
+        ws.tables.load("items/name");
+        await context.sync();
+        const isBom = ws.name !== MASTER && ws.name !== BLANK &&
+          ws.tables.items.some((t) => t.name.startsWith("bom_"));
+        if (!isBom) return;
+        fastenerWatch.activeSheetName = ws.name;
+        fastenerWatch.selHandler = ws.onSelectionChanged.add((args) => {
+          if (!fastenerWatch.enabled) return;
+          const prev = fastenerWatch.pendingColC;
+          const curRow = parseSingleColC(args?.address);
+          const curSheet = fastenerWatch.activeSheetName;
+
+          // Record if user just entered a Column C cell (zero Excel.run() calls!)
+          if (curRow !== null) {
+            fastenerWatch.pendingColC = { sheetName: curSheet, row: curRow };
+          } else {
+            fastenerWatch.pendingColC = null;
+          }
+
+          // If user just left a Column C cell (e.g. picked from dropdown & pressed Enter/Tab),
+          // inspect ONLY that single cell after a brief debounce with delayForCellEdit: true.
+          if (prev && (prev.row !== curRow || prev.sheetName !== curSheet)) {
+            clearTimeout(fastenerWatch.debounceTimer);
+            const target = { ...prev };
+            fastenerWatch.debounceTimer = setTimeout(async () => {
+              if (!fastenerWatch.enabled || !window.BomFasteners) return;
+              try {
+                let rawVal = "";
+                let descVal = "";
+                await runExcel(async (ctx) => {
+                  const s = ctx.workbook.worksheets.getItemOrNullObject(target.sheetName);
+                  await ctx.sync();
+                  if (s.isNullObject) return;
+                  const rng = s.getRange(`B${target.row}:C${target.row}`).load("values");
+                  await ctx.sync();
+                  descVal = String(rng.values[0][0] ?? "").trim();
+                  rawVal = String(rng.values[0][1] ?? "").trim();
+                });
+                const mSize = window.BomFasteners.parseMTrigger(rawVal);
+                if (mSize && typeof fastenerWatch.onTrigger === "function") {
+                  fastenerWatch.onTrigger({
+                    sheetName: target.sheetName,
+                    row: target.row,
+                    mSize,
+                    rawMaterial: rawVal,
+                    description: descVal
+                  });
+                }
+              } catch { /* non-fatal */ }
+            }, 260);
+          }
+        });
+        await context.sync();
+      });
+    } catch { /* non-fatal */ }
+  }
+
+  async function setFastenerAutoPrompt(enabled, onTrigger) {
+    fastenerWatch.enabled = !!enabled;
+    if (typeof onTrigger === "function") fastenerWatch.onTrigger = onTrigger;
+
+    if (!fastenerWatch.enabled) {
+      await detachSelectionHandler();
+      if (fastenerWatch.actHandler) {
+        const ah = fastenerWatch.actHandler;
+        fastenerWatch.actHandler = null;
+        try {
+          await runExcel(async (context) => {
+            ah.remove();
+            await context.sync();
+          });
+        } catch { /* ignore */ }
+      }
+      return;
+    }
+
+    if (typeof Excel === "undefined") return;
+    if (!fastenerWatch.actHandler) {
+      try {
+        await runExcel(async (context) => {
+          fastenerWatch.actHandler = context.workbook.worksheets.onActivated.add(() => {
+            if (fastenerWatch.enabled) attachActiveSheetSelectionHandler();
+          });
+          await context.sync();
+        });
+      } catch { /* non-fatal */ }
+    }
+    await attachActiveSheetSelectionHandler();
+  }
+
+  async function scanPendingFastenerRows() {
+    const out = { sheetName: "", isBomSheet: false, activeRow: null, activeMaterial: "", pendingRows: [] };
+    if (!window.BomFasteners) return out;
+    await runExcel(async (context) => {
+      const ws = context.workbook.worksheets.getActiveWorksheet();
+      const sel = context.workbook.getSelectedRange();
+      ws.load("name");
+      ws.tables.load("items/name");
+      sel.load("rowIndex");
+      await context.sync();
+
+      out.sheetName = ws.name;
+      const bomT = firstTable(ws.tables.items, "bom_");
+      if (!bomT || ws.name === MASTER || ws.name === BLANK) return;
+
+      out.isBomSheet = true;
+      const body = bomT.getDataBodyRange().load(["rowIndex", "rowCount", "values"]);
+      await context.sync();
+
+      const startRow1 = body.rowIndex + 1;
+      const selRow1 = sel.rowIndex + 1;
+      if (selRow1 >= startRow1 && selRow1 < startRow1 + body.rowCount) {
+        out.activeRow = selRow1;
+        out.activeMaterial = String(body.values[selRow1 - startRow1]?.[2] ?? "").trim();
+      }
+
+      for (let i = 0; i < body.values.length; i++) {
+        const desc = String(body.values[i][1] ?? "").trim();
+        const mat = String(body.values[i][2] ?? "").trim();
+        const mSize = window.BomFasteners.parseMTrigger(mat);
+        if (mSize) {
+          out.pendingRows.push({
+            sheetName: ws.name,
+            row: startRow1 + i,
+            mSize,
+            rawMaterial: mat,
+            description: desc
+          });
+        }
+      }
+    });
+    return out;
+  }
+
+  async function applyFastenerToBomRow(opts) {
+    const { sheetName, row, fastenerResult } = opts || {};
+    if (!fastenerResult || !fastenerResult.masterEntry) {
+      throw new Error("Invalid fastener configuration.");
+    }
+
+    // 1. Ensure the configured fastener exists in Master Unique Materials (add if missing)
+    const cur = await listMaterials();
+    let addedMaterial = false;
+    let latest = cur;
+    const exists = cur.rows.find((r) => lc(r.material) === lc(fastenerResult.materialName));
+    if (!exists) {
+      const added = await addMaterial(fastenerResult.masterEntry);
+      addedMaterial = true;
+      latest = { rows: added.rows, categories: added.categories, projectMode: added.projectMode };
+    }
+
+    // 2. Write exact fastener name into Column C and bolt length into Column D on target BOM row
+    let updatedRow = false;
+    if (sheetName && Number.isInteger(row) && row >= 6) {
+      await runExcel(async (context) => {
+        const ws = context.workbook.worksheets.getItemOrNullObject(sheetName);
+        await context.sync();
+        if (ws.isNullObject) return;
+        ws.getRange(`C${row}`).values = [[fastenerResult.materialName]];
+        if (fastenerResult.lengthMm && fastenerResult.lengthMm > 0) {
+          ws.getRange(`D${row}`).values = [[fastenerResult.lengthMm]];
+        }
+        await context.sync();
+        updatedRow = true;
+      });
+    }
+
+    return {
+      addedMaterial,
+      updatedRow,
+      materialName: fastenerResult.materialName,
+      rows: latest.rows,
+      categories: latest.categories,
+      projectMode: latest.projectMode
+    };
+  }
+
+  async function ensureFastenerTriggersInWorkbook() {
+    if (!window.BomFasteners) throw new Error("Fasteners chart module not loaded.");
+    const triggers = window.BomFasteners.buildTriggerMaterials();
+    return addMaterialsBulk(triggers);
+  }
+
   window.BomSheets = {
     MASTER, BLANK, PROP_PROJECT, UNITS,
     runExcel, pauseExcel, safeId, uniqueName, checkSheetName,
@@ -1486,6 +1719,8 @@
     importTemplate, inspectWorkbook, addBomSheet, repairWorkbook,
     listMaterials, addMaterial, addMaterialsBulk, updateMaterial, deleteMaterial,
     applyMaterialList, stampAudit, getUsedMaterialsInWorkbook,
-    setMasterSnap, syncDirectMasterEdits
+    setMasterSnap, syncDirectMasterEdits,
+    setFastenerAutoPrompt, scanPendingFastenerRows, applyFastenerToBomRow,
+    ensureFastenerTriggersInWorkbook
   };
 })();

@@ -4,7 +4,7 @@
            xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
            xsi:type="TaskPaneApp">
   <Id>edc7b986-b6ff-4f0f-8f36-09b111577d00</Id>
-  <Version>3.0.2.0</Version>
+  <Version>4.0.0.0</Version>
   <ProviderName>BOM Tools</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="BOM Tools"/>
@@ -76,7 +76,7 @@
         <bt:String id="Button.Label" DefaultValue="BOM Tools"/>
       </bt:ShortStrings>
       <bt:LongStrings>
-        <bt:String id="Button.Tip" DefaultValue="Open BOM Tools 3.0v patch2 to add lightweight BOM sheets, manage Global or Project-Only materials, and convert workbooks."/>
+        <bt:String id="Button.Tip" DefaultValue="Open BOM Tools 4.0v to add lightweight BOM sheets, configure Metric Bolts &amp; Nuts, manage Global or Project-Only materials, and convert workbooks."/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

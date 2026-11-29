@@ -1,8 +1,8 @@
-/* storage.js - Built-in Storage, Full v1.8-v3.0 Migration, Project-Only Lists & Saved Library Pool (3.0v patch2) */
+/* storage.js - Built-in Storage, Full v1.8-v4.0 Migration, Project-Only Lists & Saved Library Pool (4.0v) */
 (() => {
   "use strict";
 
-  const VERSION = "3.0v patch2";
+  const VERSION = "4.0v";
   const DB_NAME = "BomToolsV3DB";
   const DB_STORE = "kv";
   const LEGACY_DB_NAME = "BomToolsLocalDB";

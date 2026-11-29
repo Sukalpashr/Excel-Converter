@@ -298,6 +298,56 @@
       padding: 7px 9px; font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
       max-height: 120px; overflow-y: auto; white-space: pre-wrap;
     }
+
+    /* Metric Fastener Prompt Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 60;
+      background: rgba(15, 23, 20, 0.48);
+      display: flex; align-items: flex-start; justify-content: center;
+      padding: 12px 10px; overflow-y: auto;
+    }
+    .modal-sheet {
+      width: 100%; max-width: 340px;
+      background: var(--surface); border: 1px solid var(--border-strong);
+      border-radius: 10px; padding: 12px;
+      display: flex; flex-direction: column; gap: 9px;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.18);
+    }
+    .modal-head {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+      border-bottom: 1px solid var(--border); padding-bottom: 8px;
+    }
+    .modal-title { font-size: 13px; font-weight: 700; color: var(--ink); line-height: 1.25; }
+    .modal-target { font-size: 11px; color: var(--accent); font-weight: 600; margin-top: 2px; }
+    .seg3 {
+      display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3px;
+      padding: 3px; background: #e6ece8; border-radius: 7px;
+    }
+    .seg3 button {
+      border: none; background: transparent; padding: 5px 4px; border-radius: 5px;
+      font-size: 11px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap;
+    }
+    .seg3 button.active { background: #fff; color: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+    .weight-box {
+      background: var(--subtle); border: 1px solid var(--border);
+      border-radius: 7px; padding: 8px 9px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .weight-main {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+    }
+    .weight-val {
+      font: 700 14px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--accent); font-variant-numeric: tabular-nums;
+    }
+    .weight-sub {
+      font: 600 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--muted); font-variant-numeric: tabular-nums;
+    }
+    .weight-name {
+      font-size: 11.5px; font-weight: 600; color: var(--ink);
+      word-break: break-word;
+    }
   </style>
 <script src="/_aistudio-iframe.js?v=29045eb3"></script></head>
 <body>
@@ -306,7 +356,7 @@
       <div class="brand">
         <span class="brand-mark">B</span>
         <span class="brand-title">BOM Tools</span>
-        <span id="verTag" class="ver-tag">3.0v patch2</span>
+        <span id="verTag" class="ver-tag">4.0v</span>
       </div>
       <button id="btnRefresh" class="link-btn" type="button">Refresh</button>
     </div>
@@ -349,6 +399,15 @@
           <span class="tile-body">
             <span class="tile-title">Manage Materials</span>
             <span class="tile-desc">Edit Global Master or isolate a Project-Only list.</span>
+          </span>
+          <span class="tile-arrow">&#8250;</span>
+        </button>
+
+        <button class="action-tile" id="btnHomeFastener" type="button">
+          <span class="tile-ico">&#9881;</span>
+          <span class="tile-body">
+            <span class="tile-title">Metric Bolts &amp; Nuts (ITA Chart)</span>
+            <span class="tile-desc">Pick bolt type, length &amp; with/without nut for BOM rows.</span>
           </span>
           <span class="tile-arrow">&#8250;</span>
         </button>
@@ -497,6 +556,23 @@
         </div>
         <input id="inpMatSearch" type="text" placeholder="Search materials..." autocomplete="off" />
         <div id="matList" class="mat-list"></div>
+      </div>
+
+      <!-- Metric Bolts & Nuts (ITA Fasteners Weight Chart) -->
+      <div class="card">
+        <div class="card-kicker">
+          <span>Metric Bolts &amp; Nuts (ITA Chart)</span>
+          <span class="sub" style="text-transform:none;letter-spacing:0;">Length-accurate</span>
+        </div>
+        <p class="sub">Pick any <strong>Metric Bolt/Nut M-size</strong> in a BOM dropdown to prompt for bolt type, length &amp; with/without nut, or configure directly here.</p>
+        <div class="row-btns">
+          <button id="btnOpenFastener" class="btn btn-primary btn-sm" type="button">Configure Bolt / Nut</button>
+          <button id="btnLoadFastenerTriggers" class="btn btn-secondary btn-sm" type="button">Add M-Sizes to Dropdown</button>
+        </div>
+        <label class="check-row">
+          <input id="chkFastenerAutoPrompt" type="checkbox" checked />
+          <span style="font-size:11.5px;color:var(--muted);">Auto-open prompt after picking an M-size in BOM column C (zero typing lag)</span>
+        </label>
       </div>
 
       <!-- Add / Edit Material Form -->
@@ -848,10 +924,112 @@
     </section>
   </main>
 
-  <script src="template-data.js?v=32"></script>
-  <script src="storage.js?v=32"></script>
-  <script src="sheets.js?v=32"></script>
-  <script src="convert.js?v=32"></script>
-  <script src="app.js?v=32"></script>
+  <!-- ===================== METRIC FASTENER CONFIGURATION PROMPT ===================== -->
+  <div id="fastenerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fmTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <div id="fmTitle" class="modal-title">Configure Metric Fastener</div>
+          <div id="fmTarget" class="modal-target">ITA Fasteners Weight Chart</div>
+        </div>
+        <button id="btnFmClose" class="link-btn" type="button" title="Close">&#215;</button>
+      </div>
+
+      <div class="seg3">
+        <button type="button" class="active" data-fm-cat="bolt">Bolt / Screw</button>
+        <button type="button" data-fm-cat="nut">Nut Only</button>
+        <button type="button" data-fm-cat="washer">Washer Only</button>
+      </div>
+
+      <div class="row2">
+        <label class="field">
+          <span>Metric Size (M)</span>
+          <select id="selFmSize"></select>
+        </label>
+        <label id="wrapFmLen" class="field">
+          <span>Bolt Length (mm)</span>
+          <select id="selFmLen"></select>
+        </label>
+      </div>
+
+      <label id="wrapFmCustomLen" class="field hidden">
+        <span>Custom length (mm)</span>
+        <input id="inpFmCustomLen" type="number" min="2" max="3000" step="1" placeholder="e.g. 85" />
+      </label>
+
+      <label id="wrapFmBoltType" class="field">
+        <span>Bolt / Screw Type</span>
+        <select id="selFmBoltType"></select>
+      </label>
+
+      <div id="wrapFmNutOpt" style="display:flex;flex-direction:column;gap:7px;">
+        <div class="card-kicker"><span>Nut Option</span></div>
+        <div class="seg">
+          <button type="button" id="btnFmWithNut" class="active">With Nut</button>
+          <button type="button" id="btnFmWithoutNut">Without Nut (Bolt Only)</button>
+        </div>
+        <div id="wrapFmNutSpec" class="row2">
+          <label class="field">
+            <span>Nut Type</span>
+            <select id="selFmNutType"></select>
+          </label>
+          <label class="field">
+            <span>Nut Qty</span>
+            <select id="selFmNutQty">
+              <option value="1" selected>1 Nut</option>
+              <option value="2">2 Nuts (Double)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div id="wrapFmWasherOpt" class="row2">
+        <label class="field">
+          <span>Washer (optional)</span>
+          <select id="selFmWasherType"></select>
+        </label>
+        <label id="wrapFmWasherQty" class="field hidden">
+          <span>Washer Qty</span>
+          <select id="selFmWasherQty">
+            <option value="1" selected>1 Washer</option>
+            <option value="2">2 Washers</option>
+          </select>
+        </label>
+      </div>
+
+      <label id="wrapFmNutOnlyType" class="field hidden">
+        <span>Metric Nut Type</span>
+        <select id="selFmNutOnlyType"></select>
+      </label>
+
+      <label id="wrapFmWasherOnlyType" class="field hidden">
+        <span>Metric Washer Type</span>
+        <select id="selFmWasherOnlyType"></select>
+      </label>
+
+      <div class="weight-box">
+        <div class="weight-main">
+          <span id="fmWeightPc" class="weight-val">0.0000 kg/pc</span>
+          <span id="fmWeight100" class="weight-sub">0.00 kg / 100 pcs</span>
+        </div>
+        <div id="fmResolvedName" class="weight-name">—</div>
+        <div id="fmBreakdown" class="sub">Source: itafasteners.com/weight-chart.php</div>
+      </div>
+
+      <div id="fmHint" class="hint warn hidden"></div>
+
+      <div class="row-btns">
+        <button id="btnFmApply" class="btn btn-primary" type="button">Apply to BOM Row</button>
+        <button id="btnFmCancel" class="btn btn-secondary" type="button" style="flex:0.55;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="template-data.js?v=40"></script>
+  <script src="fasteners.js?v=40"></script>
+  <script src="storage.js?v=40"></script>
+  <script src="sheets.js?v=40"></script>
+  <script src="convert.js?v=40"></script>
+  <script src="app.js?v=40"></script>
 </body>
 </html>
