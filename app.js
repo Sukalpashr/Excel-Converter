@@ -1,4 +1,4 @@
-/* app.js - Lightweight BOM Tools 4.0v Task Pane Controller */
+/* app.js - Lightweight BOM Tools 4.1v Task Pane Controller */
 (() => {
   "use strict";
 
@@ -40,12 +40,18 @@
       category: "bolt",
       mSize: "M20",
       boltType: "hex_half",
+      lengthMode: "grip", // "grip" | "direct"
+      gripMm: "30",
+      leewayMm: "10",
+      customWasherThk: "",
+      customNutThk: "",
+      roundToStd: true,
       lengthVal: "60",
       customLen: "",
       withNut: true,
       nutType: "hex_old",
       nutQty: 1,
-      washerType: "none",
+      washerType: "plain",
       washerQty: 1,
       nutOnlyType: "hex_old",
       washerOnlyType: "plain",
@@ -872,10 +878,10 @@
     const isNut = fm.category === "nut";
     const isWasher = fm.category === "washer";
 
-    $("wrapFmLen").classList.toggle("hidden", !isBolt);
     $("wrapFmBoltType").classList.toggle("hidden", !isBolt);
     $("wrapFmNutOpt").classList.toggle("hidden", !isBolt);
     $("wrapFmWasherOpt").classList.toggle("hidden", !isBolt);
+    $("wrapFmLenMode").classList.toggle("hidden", !isBolt);
     $("wrapFmNutOnlyType").classList.toggle("hidden", !isNut);
     $("wrapFmWasherOnlyType").classList.toggle("hidden", !isWasher);
 
@@ -898,19 +904,25 @@
       $("btnFmWithoutNut").classList.toggle("active", !fm.withNut);
       $("wrapFmNutSpec").classList.toggle("hidden", !fm.withNut);
 
-      // Lengths for boltType + mSize
+      // Length mode toggle
+      const isGrip = fm.lengthMode === "grip";
+      $("btnFmModeGrip").classList.toggle("active", isGrip);
+      $("btnFmModeDirect").classList.toggle("active", !isGrip);
+      $("wrapFmGripBox").classList.toggle("hidden", !isGrip);
+      $("wrapFmDirectLen").classList.toggle("hidden", isGrip);
+
+      // Lengths for Direct Length mode
       const lens = activeBt ? F.getBoltLengths(activeBt.id, fm.mSize, fm.withNut) : [];
       const selLen = $("selFmLen");
       const lenOpts = lens.map((l) => `<option value="${l}">${l} mm</option>`);
       lenOpts.push('<option value="custom">Custom mm...</option>');
       selLen.innerHTML = lenOpts.join("");
       if (fm.lengthVal !== "custom" && !lens.includes(Number(fm.lengthVal))) {
-        // Pick a practical default near 50–60mm or middle length
         const pref = lens.find((l) => l >= 50) || lens[Math.floor(lens.length / 2)] || lens[0];
         fm.lengthVal = pref ? String(pref) : "custom";
       }
       selLen.value = fm.lengthVal;
-      $("wrapFmCustomLen").classList.toggle("hidden", fm.lengthVal !== "custom");
+      $("wrapFmCustomLen").classList.toggle("hidden", isGrip || fm.lengthVal !== "custom");
 
       // Nut types for mSize
       const nutTypes = F.getNutTypesForSize(fm.mSize);
@@ -939,6 +951,23 @@
       selWt.value = fm.washerType;
       $("wrapFmWasherQty").classList.toggle("hidden", fm.washerType === "none");
       $("selFmWasherQty").value = String(fm.washerQty || 1);
+
+      // Sync Grip Calculator inputs & standard auto thickness values
+      $("inpFmGrip").value = fm.gripMm;
+      $("inpFmLeeway").value = fm.leewayMm;
+      $("chkFmRoundStd").checked = fm.roundToStd !== false;
+
+      const stdW = fm.washerType !== "none" ? F.getStandardWasherThicknessMm(fm.washerType, fm.mSize) : 0;
+      const inpW = $("inpFmWasherThk");
+      inpW.disabled = fm.washerType === "none";
+      inpW.placeholder = fm.washerType === "none" ? "0" : `${stdW} mm (std)`;
+      inpW.value = fm.washerType === "none" ? "0" : (fm.customWasherThk !== "" ? fm.customWasherThk : String(stdW));
+
+      const stdN = fm.withNut ? F.getStandardNutHeightMm(fm.nutType, fm.mSize) : 0;
+      const inpN = $("inpFmNutThk");
+      inpN.disabled = !fm.withNut;
+      inpN.placeholder = !fm.withNut ? "0" : `${stdN} mm (std)`;
+      inpN.value = !fm.withNut ? "0" : (fm.customNutThk !== "" ? fm.customNutThk : String(stdN));
     } else {
       $("wrapFmCustomLen").classList.add("hidden");
     }
@@ -970,11 +999,38 @@
     updateFastenerPreview();
   }
 
+  function computeActiveGripLength() {
+    const F = window.BomFasteners;
+    const fm = state.fastener;
+    if (!F || fm.category !== "bolt" || fm.lengthMode !== "grip") return null;
+    return F.calculateBoltLengthFromGrip({
+      mSize: fm.mSize,
+      boltType: fm.boltType,
+      gripMm: fm.gripMm,
+      withNut: fm.withNut,
+      nutType: fm.nutType,
+      nutQty: fm.nutQty,
+      customNutHeightMm: fm.customNutThk,
+      washerType: fm.washerType,
+      washerQty: fm.washerQty,
+      customWasherThicknessMm: fm.customWasherThk,
+      leewayMm: fm.leewayMm,
+      roundToStandard: fm.roundToStd !== false
+    });
+  }
+
   function computeActiveFastener() {
     const F = window.BomFasteners;
     if (!F) return null;
     const fm = state.fastener;
-    const lengthMm = fm.lengthVal === "custom" ? Number(fm.customLen) : Number(fm.lengthVal);
+    let lengthMm;
+    if (fm.category === "bolt" && fm.lengthMode === "grip") {
+      const g = computeActiveGripLength();
+      if (!g) return null;
+      lengthMm = g.finalLengthMm;
+    } else {
+      lengthMm = fm.lengthVal === "custom" ? Number(fm.customLen) : Number(fm.lengthVal);
+    }
     return F.calculateFastener({
       category: fm.category,
       mSize: fm.mSize,
@@ -990,6 +1046,13 @@
 
   function updateFastenerPreview() {
     const fm = state.fastener;
+    const gripInfo = computeActiveGripLength();
+    if (fm.category === "bolt" && fm.lengthMode === "grip") {
+      $("fmGripSummary").textContent = gripInfo
+        ? gripInfo.formulaText
+        : "Enter a valid Head-to-Nut distance (≥ 0 mm) and leeway (≥ 0 mm).";
+    }
+
     const calc = computeActiveFastener();
     const hint = $("fmHint");
     const btn = $("btnFmApply");
@@ -998,10 +1061,12 @@
       $("fmWeightPc").textContent = "—";
       $("fmWeight100").textContent = "—";
       $("fmResolvedName").textContent = "Select a valid metric fastener combination";
-      $("fmBreakdown").textContent = "Enter a positive length (mm) or choose an available type for this M-size.";
-      hint.textContent = fm.category === "bolt" && fm.lengthVal === "custom"
-        ? "Enter a bolt length greater than 0 mm."
-        : "No ITA Fasteners chart entry for this M-size in the chosen category.";
+      $("fmBreakdown").textContent = "Enter a valid Head-to-Nut distance or length (mm) for this M-size.";
+      hint.textContent = fm.category === "bolt" && fm.lengthMode === "grip"
+        ? "Enter a valid Head-to-Nut distance (0 or greater) and leeway."
+        : fm.category === "bolt" && fm.lengthVal === "custom"
+          ? "Enter a bolt length greater than 0 mm."
+          : "No ITA Fasteners chart entry for this M-size in the chosen category.";
       hint.classList.remove("hidden");
       btn.disabled = true;
       return;
@@ -1033,7 +1098,11 @@
     fm.row = Number.isInteger(opts.row) ? opts.row : null;
     fm.description = opts.description || "";
     fm.queue = Array.isArray(opts.queue) ? opts.queue : [];
-    if (opts.mSize) fm.mSize = opts.mSize;
+    if (opts.mSize) {
+      fm.mSize = opts.mSize;
+      fm.customWasherThk = "";
+      fm.customNutThk = "";
+    }
     if (opts.category) fm.category = opts.category;
     else fm.category = "bolt";
 
@@ -1846,14 +1915,54 @@
 
     $("selFmSize").addEventListener("change", (e) => {
       state.fastener.mSize = e.target.value;
+      state.fastener.customWasherThk = "";
+      state.fastener.customNutThk = "";
       syncFastenerDropdowns();
     });
 
     $("selFmBoltType").addEventListener("change", (e) => {
       state.fastener.boltType = e.target.value;
       const bt = window.BomFasteners?.DATA.boltTypes.find((b) => b.id === state.fastener.boltType);
-      if (bt && bt.defaultNut) state.fastener.nutType = bt.defaultNut;
+      if (bt && bt.defaultNut) {
+        state.fastener.nutType = bt.defaultNut;
+        state.fastener.customNutThk = "";
+      }
       syncFastenerDropdowns();
+    });
+
+    $("btnFmModeGrip").addEventListener("click", () => {
+      state.fastener.lengthMode = "grip";
+      syncFastenerDropdowns();
+    });
+
+    $("btnFmModeDirect").addEventListener("click", () => {
+      state.fastener.lengthMode = "direct";
+      syncFastenerDropdowns();
+    });
+
+    $("inpFmGrip").addEventListener("input", (e) => {
+      state.fastener.gripMm = e.target.value;
+      updateFastenerPreview();
+    });
+
+    $("inpFmLeeway").addEventListener("input", (e) => {
+      state.fastener.leewayMm = e.target.value;
+      updateFastenerPreview();
+    });
+
+    $("inpFmWasherThk").addEventListener("input", (e) => {
+      state.fastener.customWasherThk = e.target.value;
+      updateFastenerPreview();
+    });
+
+    $("inpFmNutThk").addEventListener("input", (e) => {
+      state.fastener.customNutThk = e.target.value;
+      updateFastenerPreview();
+    });
+
+    $("chkFmRoundStd").addEventListener("change", (e) => {
+      state.fastener.roundToStd = !!e.target.checked;
+      updateFastenerPreview();
     });
 
     $("selFmLen").addEventListener("change", (e) => {
@@ -1869,17 +1978,20 @@
 
     $("btnFmWithNut").addEventListener("click", () => {
       state.fastener.withNut = true;
+      state.fastener.customNutThk = "";
       syncFastenerDropdowns();
     });
 
     $("btnFmWithoutNut").addEventListener("click", () => {
       state.fastener.withNut = false;
+      state.fastener.customNutThk = "";
       syncFastenerDropdowns();
     });
 
     $("selFmNutType").addEventListener("change", (e) => {
       state.fastener.nutType = e.target.value;
-      updateFastenerPreview();
+      state.fastener.customNutThk = "";
+      syncFastenerDropdowns();
     });
 
     $("selFmNutQty").addEventListener("change", (e) => {
@@ -1889,8 +2001,8 @@
 
     $("selFmWasherType").addEventListener("change", (e) => {
       state.fastener.washerType = e.target.value;
-      $("wrapFmWasherQty").classList.toggle("hidden", state.fastener.washerType === "none");
-      updateFastenerPreview();
+      state.fastener.customWasherThk = "";
+      syncFastenerDropdowns();
     });
 
     $("selFmWasherQty").addEventListener("change", (e) => {

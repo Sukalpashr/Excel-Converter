@@ -1,4 +1,4 @@
-/* convert.js - Lightweight Selective Two-Way Converter (Flatten, Restore Automated & Plain-Sheet Repair) (4.0v) */
+/* convert.js - Lightweight Selective Two-Way Converter (Flatten, Restore Automated & Plain-Sheet Repair) (4.1v) */
 (() => {
   "use strict";
 

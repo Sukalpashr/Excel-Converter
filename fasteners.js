@@ -312,6 +312,168 @@
     };
   }
 
+  // Standard nominal Metric Nut Heights (m, mm) by nut type (IS 1363/1364, IS 6623, IS 2232, DIN 985)
+  const NUT_HEIGHT_MM = {
+    hex_old: {
+      "M1.6": 1.3, M2: 1.6, "M2.5": 2.0, "M2.6": 2.0, M3: 2.4, "M3.5": 2.8, M4: 3.2, M5: 4.0, M6: 5.0, M7: 5.5,
+      M8: 6.5, M10: 8.0, M12: 10.0, M14: 11.0, M16: 13.0, M18: 15.0, M20: 16.0, M22: 18.0, M24: 19.0,
+      M27: 22.0, M30: 24.0, M33: 26.0, M36: 29.0, M39: 31.0, M42: 34.0, M45: 36.0, M48: 38.0, M52: 42.0,
+      M56: 45.0, M60: 48.0, M64: 51.0, M68: 54.0, M72: 58.0, M80: 64.0, M90: 72.0, M100: 80.0
+    },
+    hex_new: { M10: 8.4, M12: 10.8, M16: 14.8, M20: 18.0, M22: 19.4, M24: 21.5 },
+    height_dia: {
+      M10: 10, M12: 12, M14: 14, M16: 16, M18: 18, M20: 20, M22: 22, M24: 24, M27: 27, M30: 30,
+      M33: 33, M36: 36, M39: 39, M42: 42, M45: 45, M48: 48, M52: 52, M56: 56, M60: 60, M64: 64, M72: 72
+    },
+    hex_lock: {
+      M5: 2.7, M6: 3.2, M8: 4.0, M10: 5.0, M12: 6.0, M14: 7.0, M16: 8.0, M18: 9.0, M20: 10.0, M22: 11.0,
+      M24: 12.0, M27: 13.5, M30: 15.0, M33: 16.5, M36: 18.0, M39: 19.5, M42: 21.0, M45: 22.5, M48: 24.0, M52: 26.0
+    },
+    hss_nut: { M16: 15.0, M20: 18.0, M22: 19.0, M24: 22.0, M27: 24.0, M30: 26.0, M36: 31.0 },
+    castle: {
+      M4: 5.0, M5: 6.0, M6: 7.5, M7: 8.5, M8: 9.5, M10: 11.0, M12: 15.0, M14: 16.0, M16: 19.0, M18: 21.0,
+      M20: 22.0, M22: 26.0, M24: 27.0, M27: 30.0, M30: 33.0, M33: 35.0, M36: 38.0, M39: 40.0, M42: 46.0,
+      M45: 48.0, M48: 50.0, M52: 54.0
+    },
+    nylock: {
+      M3: 4.0, M4: 5.0, M5: 5.0, M6: 6.0, M7: 7.5, M8: 8.0, M10: 10.0, M12: 12.0, M14: 14.0, M16: 16.0,
+      M18: 18.5, M20: 20.0, M22: 22.0, M24: 24.0, M27: 27.0, M30: 30.0, M33: 33.0, M36: 36.0, M39: 39.0,
+      M42: 42.0, M45: 45.0, M48: 48.0
+    }
+  };
+
+  // Standard nominal Metric Washer Thicknesses (s, mm) by washer type (IS 2016, IS 6610, IS 5372/5374, IS 6649, IS 3063, IS 6735)
+  const WASHER_THICKNESS_MM = {
+    plain: {
+      M3: 0.5, M4: 0.8, M5: 1.0, M6: 1.6, M8: 1.6, M10: 2.0, M12: 2.5, M14: 2.5, M16: 3.0, M18: 3.0,
+      M20: 3.0, M22: 3.0, M24: 4.0, M27: 4.0, M30: 4.0, M33: 5.0, M36: 5.0, M39: 6.0, M42: 7.0, M45: 7.0,
+      M48: 8.0, M52: 8.0, M56: 9.0, M60: 9.0, M64: 9.0, M68: 10.0, M72: 10.0
+    },
+    heavy: {
+      M10: 4.0, M12: 4.0, M16: 4.0, M20: 5.0, M24: 5.0, M27: 5.0, M30: 6.0, M33: 6.0, M36: 6.0,
+      M39: 6.0, M42: 8.0, M45: 8.0, M48: 8.0
+    },
+    machined: {
+      M5: 1.0, M6: 1.6, M8: 1.6, M10: 2.0, M12: 2.5, M16: 3.0, M20: 3.0, M24: 4.0, M27: 4.0, M30: 4.0,
+      M33: 5.0, M36: 5.0, M39: 6.0, M42: 7.0, M45: 7.0, M48: 8.0, M52: 8.0
+    },
+    taper_ch: { M8: 3.5, M10: 3.5, M12: 4.5, M16: 5.0, M20: 6.0, M24: 7.0, M27: 7.5, M30: 8.0, M33: 8.5, M36: 9.0, M39: 9.5 },
+    taper_ib: { M8: 4.0, M10: 4.5, M12: 5.0, M16: 5.5, M20: 7.0, M24: 8.5, M27: 8.5, M30: 9.0, M33: 9.5, M36: 10.5, M39: 11.5 },
+    hsfg_ch: { M12: 4.0, M16: 5.0, M20: 5.5, M22: 5.5, M24: 6.0, M27: 6.5, M30: 7.0, M33: 7.5, M36: 8.0 },
+    hsfg_ib: { M12: 4.5, M16: 5.5, M20: 6.5, M22: 6.5, M24: 7.0, M27: 7.5, M30: 8.0, M33: 8.5, M36: 9.0 },
+    spring_flat: {
+      M3: 0.8, M4: 0.9, M5: 1.2, M6: 1.6, M8: 2.0, M10: 2.2, M12: 2.5, M14: 3.0, M16: 3.5, M18: 3.5,
+      M20: 4.0, M22: 4.0, M24: 5.0, M27: 5.0, M30: 6.0, M33: 6.0, M36: 6.0, M39: 6.0, M42: 7.0, M45: 7.0,
+      M48: 7.0, M52: 8.0, M56: 8.0, M60: 8.0, M64: 8.0, M72: 8.0
+    },
+    spring_sq: {
+      M3: 1.0, M4: 1.2, M5: 1.6, M6: 1.6, M8: 2.0, M10: 2.5, M12: 2.5, M14: 3.0, M16: 3.5, M18: 3.5,
+      M20: 4.5, M22: 4.5, M24: 5.0, M27: 5.0, M30: 6.0, M33: 6.0, M36: 6.5, M39: 6.5, M42: 7.5, M45: 7.5, M48: 7.5
+    }
+  };
+
+  function getDiaMm(mSize) {
+    const m = String(normSize(mSize)).match(/^M(\d+(?:\.\d+)?)$/);
+    return m ? parseFloat(m[1]) : 20;
+  }
+
+  function getStandardNutHeightMm(nutTypeId, mSize) {
+    const sz = normSize(mSize);
+    if (!sz) return 0;
+    const map = NUT_HEIGHT_MM[nutTypeId];
+    if (map && map[sz] !== undefined) return map[sz];
+    if (nutTypeId === "height_dia") return getDiaMm(sz);
+    if (NUT_HEIGHT_MM.hex_old[sz] !== undefined) return NUT_HEIGHT_MM.hex_old[sz];
+    return Math.round(getDiaMm(sz) * 0.8 * 10) / 10;
+  }
+
+  function getStandardWasherThicknessMm(washerTypeId, mSize) {
+    if (!washerTypeId || washerTypeId === "none") return 0;
+    const sz = normSize(mSize);
+    if (!sz) return 0;
+    const map = WASHER_THICKNESS_MM[washerTypeId];
+    if (map && map[sz] !== undefined) return map[sz];
+    if (WASHER_THICKNESS_MM.plain[sz] !== undefined) return WASHER_THICKNESS_MM.plain[sz];
+    return Math.max(0.5, Math.round(getDiaMm(sz) * 0.16 * 10) / 10);
+  }
+
+  function fmtMm(v) {
+    const r = Math.round(v * 10) / 10;
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
+  }
+
+  function calculateBoltLengthFromGrip(opts) {
+    const sz = normSize(opts?.mSize || "M20");
+    const gripMm = Number(opts?.gripMm);
+    const leewayMm = opts?.leewayMm === "" || opts?.leewayMm === null || opts?.leewayMm === undefined
+      ? 10
+      : Number(opts.leewayMm);
+    if (!Number.isFinite(gripMm) || gripMm < 0 || !Number.isFinite(leewayMm) || leewayMm < 0) {
+      return null;
+    }
+
+    const withNut = !!opts?.withNut;
+    const nutQty = withNut ? Math.max(1, Number(opts?.nutQty || 1)) : 0;
+    const stdNut = withNut ? getStandardNutHeightMm(opts?.nutType || "hex_old", sz) : 0;
+    const customNut = opts?.customNutHeightMm !== "" && opts?.customNutHeightMm !== null && opts?.customNutHeightMm !== undefined
+      ? Number(opts.customNutHeightMm)
+      : NaN;
+    const nutEachMm = withNut ? (Number.isFinite(customNut) && customNut >= 0 ? customNut : stdNut) : 0;
+    const nutTotalMm = Math.round(nutEachMm * nutQty * 10) / 10;
+
+    const hasWasher = !!(opts?.washerType && opts.washerType !== "none");
+    const washerQty = hasWasher ? Math.max(1, Number(opts?.washerQty || 1)) : 0;
+    const stdWasher = hasWasher ? getStandardWasherThicknessMm(opts.washerType, sz) : 0;
+    const customWasher = opts?.customWasherThicknessMm !== "" && opts?.customWasherThicknessMm !== null && opts?.customWasherThicknessMm !== undefined
+      ? Number(opts.customWasherThicknessMm)
+      : NaN;
+    const washerEachMm = hasWasher ? (Number.isFinite(customWasher) && customWasher >= 0 ? customWasher : stdWasher) : 0;
+    const washerTotalMm = Math.round(washerEachMm * washerQty * 10) / 10;
+
+    const exactLengthMm = Math.round((gripMm + washerTotalMm + nutTotalMm + leewayMm) * 10) / 10;
+    if (exactLengthMm <= 0) return null;
+
+    const avail = opts?.boltType ? getBoltLengths(opts.boltType, sz, withNut) : [];
+    let standardLengthMm = avail.find((l) => l >= exactLengthMm);
+    if (standardLengthMm === undefined) {
+      const step = exactLengthMm > 100 ? 10 : 5;
+      standardLengthMm = Math.ceil(exactLengthMm / step) * step;
+    }
+
+    const roundToStandard = opts?.roundToStandard !== false;
+    const finalLengthMm = roundToStandard ? standardLengthMm : exactLengthMm;
+    const snapped = roundToStandard && standardLengthMm !== exactLengthMm;
+
+    const segs = [`${fmtMm(gripMm)} grip`];
+    if (washerTotalMm > 0) {
+      segs.push(washerQty > 1 ? `${fmtMm(washerTotalMm)} (${washerQty}×${fmtMm(washerEachMm)} washer)` : `${fmtMm(washerTotalMm)} washer`);
+    }
+    if (nutTotalMm > 0) {
+      segs.push(nutQty > 1 ? `${fmtMm(nutTotalMm)} (${nutQty}×${fmtMm(nutEachMm)} nut)` : `${fmtMm(nutTotalMm)} nut`);
+    }
+    if (leewayMm > 0) {
+      segs.push(`${fmtMm(leewayMm)} leeway`);
+    }
+    const formulaText = `${segs.join(" + ")} = ${fmtMm(exactLengthMm)} mm` +
+      (snapped ? ` → Next std: ${fmtMm(standardLengthMm)} mm` : "");
+
+    return {
+      gripMm,
+      washerEachMm,
+      washerQty,
+      washerTotalMm,
+      nutEachMm,
+      nutQty,
+      nutTotalMm,
+      leewayMm,
+      exactLengthMm,
+      standardLengthMm,
+      finalLengthMm,
+      snapped,
+      formulaText
+    };
+  }
+
   function buildTriggerMaterials() {
     return DATA.triggerSizes.map((sz) => {
       // Give each trigger a sensible default positive piece weight (standard Hex Nut IS 1363/67)
@@ -335,6 +497,8 @@
   window.BomFasteners = {
     DATA,
     TRIGGER_PREFIX,
+    NUT_HEIGHT_MM,
+    WASHER_THICKNESS_MM,
     normSize,
     parseMTrigger,
     formatTriggerName,
@@ -342,6 +506,9 @@
     getNutTypesForSize,
     getWasherTypesForSize,
     getBoltLengths,
+    getStandardNutHeightMm,
+    getStandardWasherThicknessMm,
+    calculateBoltLengthFromGrip,
     calculateFastener,
     buildTriggerMaterials
   };

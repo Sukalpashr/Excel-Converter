@@ -356,7 +356,7 @@
       <div class="brand">
         <span class="brand-mark">B</span>
         <span class="brand-title">BOM Tools</span>
-        <span id="verTag" class="ver-tag">4.0v</span>
+        <span id="verTag" class="ver-tag">4.1v</span>
       </div>
       <button id="btnRefresh" class="link-btn" type="button">Refresh</button>
     </div>
@@ -942,25 +942,15 @@
       </div>
 
       <div class="row2">
-        <label class="field">
+        <label class="field" style="flex:0.42;">
           <span>Metric Size (M)</span>
           <select id="selFmSize"></select>
         </label>
-        <label id="wrapFmLen" class="field">
-          <span>Bolt Length (mm)</span>
-          <select id="selFmLen"></select>
+        <label id="wrapFmBoltType" class="field" style="flex:1;">
+          <span>Bolt / Screw Type</span>
+          <select id="selFmBoltType"></select>
         </label>
       </div>
-
-      <label id="wrapFmCustomLen" class="field hidden">
-        <span>Custom length (mm)</span>
-        <input id="inpFmCustomLen" type="number" min="2" max="3000" step="1" placeholder="e.g. 85" />
-      </label>
-
-      <label id="wrapFmBoltType" class="field">
-        <span>Bolt / Screw Type</span>
-        <select id="selFmBoltType"></select>
-      </label>
 
       <div id="wrapFmNutOpt" style="display:flex;flex-direction:column;gap:7px;">
         <div class="card-kicker"><span>Nut Option</span></div>
@@ -973,11 +963,11 @@
             <span>Nut Type</span>
             <select id="selFmNutType"></select>
           </label>
-          <label class="field">
+          <label class="field" style="flex:0.55;">
             <span>Nut Qty</span>
             <select id="selFmNutQty">
               <option value="1" selected>1 Nut</option>
-              <option value="2">2 Nuts (Double)</option>
+              <option value="2">2 Nuts</option>
             </select>
           </label>
         </div>
@@ -985,16 +975,64 @@
 
       <div id="wrapFmWasherOpt" class="row2">
         <label class="field">
-          <span>Washer (optional)</span>
+          <span>Washer Type</span>
           <select id="selFmWasherType"></select>
         </label>
-        <label id="wrapFmWasherQty" class="field hidden">
+        <label id="wrapFmWasherQty" class="field hidden" style="flex:0.55;">
           <span>Washer Qty</span>
           <select id="selFmWasherQty">
             <option value="1" selected>1 Washer</option>
             <option value="2">2 Washers</option>
           </select>
         </label>
+      </div>
+
+      <!-- Bolt Length: Grip Distance Auto-Calc OR Direct Length -->
+      <div id="wrapFmLenMode" style="display:flex;flex-direction:column;gap:7px;">
+        <div class="card-kicker"><span>Bolt Length Calculation</span></div>
+        <div class="seg">
+          <button type="button" id="btnFmModeGrip" class="active">From Grip (Head→Nut)</button>
+          <button type="button" id="btnFmModeDirect">Direct Length (mm)</button>
+        </div>
+
+        <div id="wrapFmGripBox" style="display:flex;flex-direction:column;gap:7px;background:#f8faf9;border:1px solid #dfe5e1;border-radius:7px;padding:9px;">
+          <div class="row2">
+            <label class="field">
+              <span>Head-to-Nut Distance (mm)</span>
+              <input id="inpFmGrip" type="number" min="0" max="2500" step="1" value="30" placeholder="e.g. 24" />
+            </label>
+            <label class="field">
+              <span>Extra Leeway (mm)</span>
+              <input id="inpFmLeeway" type="number" min="0" max="200" step="1" value="10" placeholder="10" />
+            </label>
+          </div>
+          <div class="row2">
+            <label class="field">
+              <span>Washer Thick (mm/ea)</span>
+              <input id="inpFmWasherThk" type="number" min="0" max="50" step="0.1" placeholder="Auto" />
+            </label>
+            <label class="field">
+              <span>Nut Height (mm/ea)</span>
+              <input id="inpFmNutThk" type="number" min="0" max="150" step="0.1" placeholder="Auto" />
+            </label>
+          </div>
+          <label class="check-row" style="margin:0;">
+            <input id="chkFmRoundStd" type="checkbox" checked />
+            <span>Round up to next standard chart bolt length</span>
+          </label>
+          <div id="fmGripSummary" class="sub" style="font-variant-numeric:tabular-nums;color:#18201b;font-weight:600;">—</div>
+        </div>
+
+        <div id="wrapFmDirectLen" class="hidden" style="display:flex;flex-direction:column;gap:7px;">
+          <label id="wrapFmLen" class="field">
+            <span>Bolt Length (mm)</span>
+            <select id="selFmLen"></select>
+          </label>
+          <label id="wrapFmCustomLen" class="field hidden">
+            <span>Custom length (mm)</span>
+            <input id="inpFmCustomLen" type="number" min="2" max="3000" step="1" placeholder="e.g. 85" />
+          </label>
+        </div>
       </div>
 
       <label id="wrapFmNutOnlyType" class="field hidden">
@@ -1025,11 +1063,11 @@
     </div>
   </div>
 
-  <script src="template-data.js?v=40"></script>
-  <script src="fasteners.js?v=40"></script>
-  <script src="storage.js?v=40"></script>
-  <script src="sheets.js?v=40"></script>
-  <script src="convert.js?v=40"></script>
-  <script src="app.js?v=40"></script>
+  <script src="template-data.js?v=41"></script>
+  <script src="fasteners.js?v=41"></script>
+  <script src="storage.js?v=41"></script>
+  <script src="sheets.js?v=41"></script>
+  <script src="convert.js?v=41"></script>
+  <script src="app.js?v=41"></script>
 </body>
 </html>
