@@ -58,12 +58,18 @@
     return new Promise(function (resolve) {
       if (!root.Excel || !Excel.RequestContext) return resolve(false);
       try {
-        var ok = Excel.requirements.isSetSupported('ExcelApi', 1.9);
+        var ok = root.Office &&
+          Office.context &&
+          Office.context.requirements &&
+          Office.context.requirements.isSetSupported('ExcelApi', '1.9');
         // dynamic-array support check (1.9 doesn't formally expose this; we
         // probe at runtime by attempting a spill on first use, but assume true
         // on ExcelApi 1.9+).
         resolve(!!ok);
-      } catch (e) { resolve(false); }
+      } catch (e) {
+        console.error('[BOM Tools] requirement check failed:', e);
+        resolve(false);
+      }
     });
   }
 
