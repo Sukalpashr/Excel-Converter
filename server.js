@@ -35,8 +35,10 @@ function resolveFilePath(reqUrl) {
     pathname = pathname.slice("/addin".length);
   }
 
-  if (pathname === "/") {
+  if (pathname === "/" || pathname === "") {
     pathname = "/taskpane.html";
+  } else if (pathname === "/dev" || pathname === "/dev/") {
+    pathname = "/dev/taskpane.html";
   }
 
   const normalized = path.posix.normalize(pathname).replace(/^(\.\.[/\\])+/, "");

@@ -9,11 +9,11 @@
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="BOM Tools (Test)"/>
   <Description DefaultValue="Testing/staging build of BOM Tools for verifying updates before pushing to production."/>
-  <IconUrl DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/assets/icon-32.png"/>
-  <HighResolutionIconUrl DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/assets/icon-64.png"/>
-  <SupportUrl DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/"/>
+  <IconUrl DefaultValue="https://sukalpashr.github.io/Excel-Converter/dev/assets/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://sukalpashr.github.io/Excel-Converter/dev/assets/icon-64.png"/>
+  <SupportUrl DefaultValue="https://sukalpashr.github.io/Excel-Converter/dev/"/>
   <AppDomains>
-    <AppDomain>https://sukalpashr.github.io/Excel-Converter-Test/</AppDomain>
+    <AppDomain>https://sukalpashr.github.io/Excel-Converter/</AppDomain>
   </AppDomains>
   <Hosts>
     <Host Name="Workbook"/>
@@ -24,7 +24,7 @@
     </Sets>
   </Requirements>
   <DefaultSettings>
-    <SourceLocation DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/taskpane.html"/>
+    <SourceLocation DefaultValue="https://sukalpashr.github.io/Excel-Converter/dev/taskpane.html"/>
   </DefaultSettings>
   <Permissions>ReadWriteDocument</Permissions>
   <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
@@ -64,12 +64,12 @@
     </Hosts>
     <Resources>
       <bt:Images>
-        <bt:Image id="Icon.16" DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/assets/icon-16.png"/>
-        <bt:Image id="Icon.32" DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/assets/icon-32.png"/>
-        <bt:Image id="Icon.80" DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/assets/icon-80.png"/>
+        <bt:Image id="Icon.16" DefaultValue="https://sukalpashr.github.io/Excel-Converter/dev/assets/icon-16.png"/>
+        <bt:Image id="Icon.32" DefaultValue="https://sukalpashr.github.io/Excel-Converter/dev/assets/icon-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="https://sukalpashr.github.io/Excel-Converter/dev/assets/icon-80.png"/>
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="Taskpane.Url" DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/taskpane.html"/>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://sukalpashr.github.io/Excel-Converter/dev/taskpane.html"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="Group.Label" DefaultValue="BOM Tools Test"/>
