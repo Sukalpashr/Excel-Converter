@@ -237,6 +237,10 @@
     var prev = rowNum - 1;
     return '=IF(ROW()=$AB$4+6,IF(COUNT(W$5:W' + prev + ')=0,"",SUM(W$5:W' + prev + ')),IF(ROW()=$AB$4+8,"Production",""))';
   }
+  function canonicalTotalWtFormula(bomName, rowNum) {
+    var prev = rowNum - 1;
+    return '=IF(ROW()=$M$4+1,SUM(J$5:J' + prev + '),IF(' + bomName + '[[#This Row],[Mat Row]]="","",IF(INDEX(WtUnit,' + bomName + '[[#This Row],[Mat Row]])="kg/m",' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*' + bomName + '[[#This Row],[Length]]/1000*INDEX(LinWt,' + bomName + '[[#This Row],[Mat Row]]),IF(INDEX(WtUnit,' + bomName + '[[#This Row],[Mat Row]])="kg/m²",' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*IF(ISNUMBER(' + bomName + '[[#This Row],[Length]]),IF(ISNUMBER(' + bomName + '[[#This Row],[Width]]),' + bomName + '[[#This Row],[Length]]*' + bomName + '[[#This Row],[Width]]/10^6,' + bomName + '[[#This Row],[Length]]),0)*INDEX(AreaWt,' + bomName + '[[#This Row],[Mat Row]]),' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*INDEX(PieceWt,' + bomName + '[[#This Row],[Mat Row]])))))';
+  }
 
   /* ---------------- Master table & Named Ranges + Validation ---------------- */
   async function openMaster(context) {
@@ -966,6 +970,7 @@
     var rAD2 = ws.getRange("AD2").load("formulas");
     var rAE1 = ws.getRange("AE1").load("values");
     var rA6 = ws.getRange("A6").load("formulas");
+    var rJ6 = ws.getRange("J6").load("formulas");
     var rO6 = plT ? ws.getRange("O6").load("formulas") : null;
     var bomMeta = bomT.getDataBodyRange().load("rowCount");
     var plMeta = plT ? plT.getDataBodyRange().load("rowCount") : null;
@@ -1035,6 +1040,15 @@
         snOut[snIdx] = ['=IF([@Materials]="","",N(A' + (5 + snIdx) + ')+1)'];
       }
       ws.getRange("A6:A" + tableEnd).formulas = snOut;
+    }
+    // Upgrade legacy kg/m² Total Weight formula so combined/blank-Width Length cells represent Area (m²)
+    var fJ6 = String(rJ6.formulas[0][0] || "");
+    if (isFormula(fJ6) && fJ6.indexOf("/10^6") >= 0 && fJ6.toUpperCase().indexOf("ISNUMBER(") < 0) {
+      var jOut = new Array(bomRows);
+      for (var jIdx = 0; jIdx < bomRows; jIdx++) {
+        jOut[jIdx] = [canonicalTotalWtFormula(bomName, 6 + jIdx)];
+      }
+      ws.getRange("J6:J" + tableEnd).formulas = jOut;
     }
     if (rO6 && plMeta) {
       var fO6 = String(rO6.formulas[0][0] || "");

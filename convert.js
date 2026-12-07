@@ -93,12 +93,40 @@
     return '=IF($AB$5="",0,ROWS($AB$5#))';
   }
 
+  function areaWeightFormula(r) {
+    return "=I" + r + "*G" + r + '*IF(H' + r + '="",1,H' + r + ")*IF(ISNUMBER(D" + r + "),IF(ISNUMBER(E" + r + "),D" + r + "*E" + r + "/10^6,D" + r + "),0)";
+  }
+
+  function buildSheetSpecs(master) {
+    var seen = {}, rows = [];
+    Object.keys(master || {}).forEach(function (k) {
+      var info = master[k];
+      if (!info || info.unit !== KGM2) return;
+      var trimmed = String(k).trim();
+      var key = trimmed.toLowerCase();
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      var sl = Number(info.sl), sw = Number(info.sw), area = Number(info.area);
+      if (isFinite(sl) && sl > 0 && isFinite(sw) && sw > 0 && isFinite(area) && area > 0) {
+        rows.push([trimmed, sl + " x " + sw, area * sl * sw / 1e6]);
+      }
+    });
+    return rows;
+  }
+
   /* ---------- formulas of the growing purchase list (Excel 365 dynamic SORT/UNIQUE/FILTER in hidden AB5) ---------- */
-  function plFormulas(r, tot) {
+  function plFormulas(r, tot, specEnd) {
     var rng = function (c) { return "$" + c + "$5:$" + c + "$" + tot; };
     var C = rng("C"), G = rng("G"), H = rng("H"), I = rng("I"), J = rng("J"), L = rng("L");
     var k = "(ROW()-4)", n = "$AE$2";
     var bar = "SUMIF(" + C + ",P" + r + "," + L + ")>0";
+    var hasSpecs = typeof specEnd === "number" && specEnd >= 5;
+    var SHM = "$AH$5:$AH$" + specEnd;
+    var SHQ = "$AI$5:$AI$" + specEnd;
+    var SHW = "$AJ$5:$AJ$" + specEnd;
+    var sht = hasSpecs ? ("COUNTIF(" + SHM + ",P" + r + ")>0") : "";
+    var shtSize = hasSpecs ? ("INDEX(" + SHQ + ",MATCH(P" + r + "," + SHM + ",0))") : '""';
+    var shtWt = hasSpecs ? ("INDEX(" + SHW + ",MATCH(P" + r + "," + SHM + ",0))") : "0";
     var gt = k + "=" + n + "+1", rq = k + "=" + n + "+3", item = k + "<=" + n, after = k + ">" + n;
     var sumAbove = function (c) { return r > 5 ? "SUM(" + c + "$5:" + c + (r - 1) + ")" : '""'; };
     var cntAbove = function (c) {
@@ -108,17 +136,23 @@
     var matLookup = 'INDEX($AB$5#,' + k + ')';
     // Qty formula handles numeric Set, blank Set (defaults to 1 via SUMIFS), and ignores text safely
     var pieceQty = 'SUMPRODUCT(--(' + C + '=P' + r + '),' + G + ',' + H + ')+SUMIFS(' + G + ',' + C + ',P' + r + ',' + H + ',"")';
+    var barQty = 'ROUNDUP(ROUND(SUMIF(' + C + ',P' + r + ',' + L + ')/Q' + r + ',6),0)';
 
     var f = {};
     f.O = '=IF(' + item + ',' + k + ',"")';
     f.P = '=IF(' + item + ',' + matLookup + ',' +
           'IF(' + gt + ',"Grand Total Weight in KG :",IF(' + rq + ',"Requested by:","")))';
-    f.Q = '=IF(' + rq + ',"Procurement",IF(' + after + ',"",IF(' + bar + ',$AE$1,"")))';
-    f.R = '=IF(' + after + ',"",IF(' + bar + ',ROUNDUP(SUMIF(' + C + ',P' + r + ',' + L + ')/Q' + r + ',0),' +
-          pieceQty + '))';
+    f.Q = hasSpecs
+      ? '=IF(' + rq + ',"Procurement",IF(' + after + ',"",IF(' + bar + ',$AE$1,IF(' + sht + ',' + shtSize + ',""))))'
+      : '=IF(' + rq + ',"Procurement",IF(' + after + ',"",IF(' + bar + ',$AE$1,"")))';
+    f.R = hasSpecs
+      ? '=IF(' + after + ',"",IF(' + bar + ',' + barQty + ',IF(' + sht + ',IFERROR(ROUNDUP(ROUND(S' + r + '/' + shtWt + ',6),0),""),' + pieceQty + ')))'
+      : '=IF(' + after + ',"",IF(' + bar + ',' + barQty + ',' + pieceQty + '))';
     f.S = '=IF(' + gt + ',' + sumAbove("S") + ',IF(' + after + ',"",SUMIF(' + C + ',P' + r + ',' + J + ')))';
     f.T = '=IF(' + rq + ',"Store Section:",IF(' + after + ',"",IF(' + bar + ',INDEX(' + I + ',MATCH(P' + r + ',' + C + ',0)),"")))';
-    f.U = '=IF(' + gt + ',' + sumAbove("U") + ',IF(' + after + ',"",IF(' + bar + ',Q' + r + '/1000*R' + r + '*T' + r + ',S' + r + ')))';
+    f.U = hasSpecs
+      ? '=IF(' + gt + ',' + sumAbove("U") + ',IF(' + after + ',"",IF(' + bar + ',Q' + r + '/1000*R' + r + '*T' + r + ',IF(' + sht + ',IFERROR(R' + r + '*' + shtWt + ',S' + r + '),S' + r + '))))'
+      : '=IF(' + gt + ',' + sumAbove("U") + ',IF(' + after + ',"",IF(' + bar + ',Q' + r + '/1000*R' + r + '*T' + r + ',S' + r + ')))';
     f.W = '=IF(' + gt + ',' + cntAbove("W") + ',IF(' + rq + ',"Production",""))';
     f.Z = '=IF(' + gt + ',' + cntAbove("Z") + ',IF(' + rq + ',"Engineering",IF(' + after + ',"",' +
           'IF(Y' + r + '="","",W' + r + '*Y' + r + '))))';
@@ -286,7 +320,7 @@
         colIJ[idx] = [info.lin, "=I" + r + "*G" + r + "*H" + r + "*D" + r + "/1000"];
         colL[idx] = ['=IF(ISNUMBER(D' + r + '),D' + r + '*G' + r + '*H' + r + ',"")'];
       } else if (info.unit === KGM2) {
-        colIJ[idx] = [info.area, "=I" + r + "*G" + r + "*H" + r + "*D" + r + "*E" + r + "/10^6"];
+        colIJ[idx] = [info.area, areaWeightFormula(r)];
       } else {
         colIJ[idx] = [info.piece, "=I" + r + "*G" + r + "*H" + r];
       }
@@ -386,13 +420,25 @@
     ]];
     ws.getRange("I" + tot + ":J" + tot).format.font.bold = true;
 
+    // Hidden AH4:AJ<specEnd> stores Sheet Size & Single-Sheet Weight for kg/m² plates/sheets
+    var sheetSpecs = buildSheetSpecs(master);
+    var specEnd = 0;
+    if (sheetSpecs.length) {
+      specEnd = Math.max(54, 4 + sheetSpecs.length);
+      ws.getRange("AH4:AJ4").values = [["Sheet Material", "Sheet Size", "Sheet Weight (kg)"]];
+      ws.getRange("AH5:AJ" + (4 + sheetSpecs.length)).values = sheetSpecs;
+      ws.getRange("AH:AJ").columnHidden = true;
+    } else {
+      ws.getRange("AH:AJ").columnHidden = false;
+    }
+
     // Hidden AB5 holds Excel 365 SORT(UNIQUE(FILTER(...))) dynamic spill array (AB6:AB<BOTTOM> stay clear so it never #SPILL!s)
     setDynamicFormulas(ws.getRange("AB5"), [[ab5Formula(tot)]]);
 
     // Batch entire purchase list O5:AA<PL_LAST> in 1 write via range.formulas (natively writes Excel 365 dynamic arrays)
     var plRows = [];
     for (var r = 5; r <= PL_LAST; r++) {
-      var f = plFormulas(r, tot);
+      var f = plFormulas(r, tot, specEnd);
       plRows.push([f.O, f.P, f.Q, f.R, f.S, f.T, f.U, "", f.W, "", "", f.Z, ""]);
     }
     setDynamicFormulas(ws.getRange("O5:AA" + PL_LAST), plRows);
@@ -476,12 +522,12 @@
       row[4] = "=SUMIF(" + Cr + ",P" + r + "," + Jr + ")";
       if (info && info.unit === "kg/m") {
         row[2] = S.stdLen;
-        row[3] = "=ROUNDUP(SUMIF(" + Cr + ",P" + r + "," + Lr + ")/Q" + r + ",0)";
+        row[3] = "=ROUNDUP(ROUND(SUMIF(" + Cr + ",P" + r + "," + Lr + ")/Q" + r + ",6),0)";
         row[5] = "=INDEX(" + Ir + ",MATCH(P" + r + "," + Cr + ",0))";
         row[6] = "=Q" + r + "/1000*R" + r + "*T" + r;
-      } else if (info && info.unit === KGM2) {
+      } else if (info && info.unit === KGM2 && Number(info.area) > 0 && Number(info.sl) > 0 && Number(info.sw) > 0) {
         row[2] = info.sl + " x " + info.sw;
-        row[3] = "=ROUNDUP(S" + r + "/(" + info.area + "*" + info.sl + "*" + info.sw + "/10^6),0)";
+        row[3] = "=ROUNDUP(ROUND(S" + r + "/(" + info.area + "*" + info.sl + "*" + info.sw + "/10^6),6),0)";
         row[6] = "=R" + r + "*" + info.area + "*" + info.sl + "*" + info.sw + "/10^6";
       } else if (info) {
         row[3] = "=SUMPRODUCT(--(" + Cr + "=P" + r + ")," + Gr + "," + Hr + ")+SUMIFS(" + Gr + "," + Cr + ",P" + r + "," + Hr + ',"")';
@@ -579,18 +625,31 @@
     var acc = {};
     datas.forEach(function (d) {
       d.items.forEach(function (it) {
+        var info = master && (master[it.mat] || master[String(it.mat).trim()]);
         var a = acc[it.mat] || (acc[it.mat] = { mat: it.mat, Q: it.Q, T: it.T, sumS: 0, sumR: 0, sumU: 0, sumL: 0, sw: null });
         a.sumS += num(it.S); a.sumR += num(it.R); a.sumU += num(it.U);
-        if (a.sw === null && num(it.R) > 0) a.sw = num(it.U) / num(it.R);
+        if (info && info.unit === KGM2 && Number(info.area) > 0 && Number(info.sl) > 0 && Number(info.sw) > 0) {
+          if (!a.Q) a.Q = info.sl + " x " + info.sw;
+          a.sw = Number(info.area) * Number(info.sl) * Number(info.sw) / 1e6;
+        } else if (a.sw === null && num(it.R) > 0) {
+          a.sw = num(it.U) / num(it.R);
+        }
       });
       Object.keys(d.L).forEach(function (m) { if (acc[m]) acc[m].sumL += d.L[m]; });
     });
     var r3 = function (x) { return Math.round(x * 1000) / 1000; };
     var rows = Object.keys(acc).map(function (k) {
       var a = acc[k], R, U;
-      if (typeof a.Q === "number" && a.sumL > 0) { R = Math.ceil(a.sumL / a.Q - 1e-9); U = a.Q / 1000 * R * num(a.T); }
-      else if (typeof a.Q === "string" && a.Q !== "" && a.sw) { R = Math.ceil(a.sumS / a.sw - 1e-9); U = R * a.sw; }
-      else { R = a.sumR; U = a.sumU; }
+      if (typeof a.Q === "number" && a.sumL > 0) {
+        R = Math.ceil(a.sumL / a.Q - 1e-9);
+        U = a.Q / 1000 * R * num(a.T);
+      } else if (typeof a.Q === "string" && a.Q !== "" && a.sw > 0) {
+        R = a.sumS > 0 ? Math.ceil(a.sumS / a.sw - 1e-9) : 0;
+        U = R * a.sw;
+      } else {
+        R = a.sumR;
+        U = a.sumU;
+      }
       return { mat: a.mat, Q: a.Q, R: R, S: r3(a.sumS), T: a.T, U: r3(U) };
     });
     var ord = function (m) { return master && master[m] ? master[m].order : 1e6; };
@@ -626,11 +685,19 @@
     var hs = lastListEnd + 3;
     var HN = colLetter(hs), HQ = colLetter(hs + 1), HT = colLetter(hs + 2), HS = colLetter(hs + 3), HR = colLetter(hs + 4),
         HU = colLetter(hs + 5), HL = colLetter(hs + 6), HW = colLetter(hs + 7), HK = colLetter(hs + 8),
-        OT1 = colLetter(hs + 10), OT2 = colLetter(hs + 11), NC = colLetter(hs + 12);
+        OT1 = colLetter(hs + 10), OT2 = colLetter(hs + 11), OT3 = colLetter(hs + 12), NC = colLetter(hs + 13);
     var hEnd = 4 + nL * CAP;
     var rg = function (c) { return "$" + c + "$5:$" + c + "$" + hEnd; };
     var rHN = rg(HN), rHQ = rg(HQ), rHT = rg(HT), rHS = rg(HS), rHR = rg(HR), rHU = rg(HU), rHL = rg(HL), rHW = rg(HW), rHK = rg(HK);
     var nMain = "$" + NC + "$5";
+    var ord = Object.keys(master || {}).map(function (k) {
+      var info = master[k];
+      var swKg = (info && info.unit === KGM2 && Number(info.area) > 0 && Number(info.sl) > 0 && Number(info.sw) > 0)
+        ? (Number(info.area) * Number(info.sl) * Number(info.sw) / 1e6)
+        : "";
+      return [k, info.order, swKg];
+    });
+    var otEnd = Math.max(600, 4 + ord.length);
 
     await step(context, "compiled formulas & side lists", function () {
       // 1. Helper block
@@ -639,7 +706,7 @@
         var q = qs(d.name);
         for (var i = 1; i <= CAP; i++) {
           var hr = 4 + s * CAP + i, sr = 4 + i, nm = HN + hr;
-          var key = '=IF(' + nm + '="","",IF(COUNTIF(' + HN + '$5:' + nm + ',' + nm + ')>1,"",IFERROR(VLOOKUP(' + nm + ',$' + OT1 + '$5:$' + OT2 + '$600,2,0),1000000)+ROW()/100000))';
+          var key = '=IF(' + nm + '="","",IF(COUNTIF(' + HN + '$5:' + nm + ',' + nm + ')>1,"",IFERROR(VLOOKUP(' + nm + ',$' + OT1 + '$5:$' + OT2 + '$' + otEnd + ',2,0),1000000)+ROW()/100000))';
           rows.push([
             '=IF(ISNUMBER(' + q + '!O' + sr + '),' + q + '!P' + sr + ',"")',
             '=IF(' + nm + '="","",' + q + '!Q' + sr + ')',
@@ -654,8 +721,7 @@
         }
       });
       cs.getRange(HN + "5:" + HK + hEnd).formulas = rows;
-      var ord = Object.keys(master).map(function (k) { return [k, master[k].order]; });
-      if (ord.length) cs.getRange(OT1 + "5:" + OT2 + (4 + ord.length)).values = ord;
+      if (ord.length) cs.getRange(OT1 + "5:" + OT3 + (4 + ord.length)).values = ord;
       var ncCol = [["=COUNT(" + rHK + ")"]];
       datas.forEach(function (d) { ncCol.push(["=" + qs(d.name) + "!$AE$2"]); });
       cs.getRange(NC + "5:" + NC + (5 + datas.length)).formulas = ncCol;
@@ -666,16 +732,17 @@
         var B = "B" + r, C = "C" + r, D = "D" + r, F = "F" + r;
         var bar = 'AND(ISNUMBER(' + C + '),SUMIF(' + rHN + ',' + B + ',' + rHL + ')>0)';
         var sht = 'AND(ISTEXT(' + C + '),' + C + '<>"")';
-        var sw = 'INDEX(' + rHW + ',MATCH(' + B + ',' + rHN + ',0))';
+        var swMaster = 'IFERROR(VLOOKUP(' + B + ',$' + OT1 + '$5:$' + OT3 + '$' + otEnd + ',3,0),"")';
+        var sw = 'IF(ISNUMBER(' + swMaster + '),' + swMaster + ',INDEX(' + rHW + ',MATCH(' + B + ',' + rHN + ',0)))';
         var above = function (c) { return r > PAD + 5 ? 'SUM(' + c + '$' + (PAD + 5) + ':' + c + (r - 1) + ')' : '""'; };
         var row = new Array(BLOCK).fill("");
         row[0] = '=IF(' + k + '<=' + n + ',' + k + ',"")';
         row[1] = '=IF(' + k + '<=' + n + ',INDEX(' + rHN + ',MATCH(SMALL(' + rHK + ',' + k + '),' + rHK + ',0)),IF(' + k + '=' + n + '+1,"Grand Total Weight in KG :",IF(' + k + '=' + n + '+3,"Requested by:","")))';
         row[2] = '=IF(' + k + '=' + n + '+3,"Procurement",IF(' + k + '>' + n + ',"",IFERROR(INDEX(' + rHQ + ',MATCH(' + B + ',' + rHN + ',0)),"")))';
-        row[3] = '=IF(' + k + '>' + n + ',"",IF(' + bar + ',ROUNDUP(ROUND(SUMIF(' + rHN + ',' + B + ',' + rHL + ')/' + C + ',6),0),IF(' + sht + ',ROUNDUP(ROUND(SUMIF(' + rHN + ',' + B + ',' + rHS + ')/' + sw + ',6),0),SUMIF(' + rHN + ',' + B + ',' + rHR + '))))';
+        row[3] = '=IF(' + k + '>' + n + ',"",IF(' + bar + ',ROUNDUP(ROUND(SUMIF(' + rHN + ',' + B + ',' + rHL + ')/' + C + ',6),0),IF(' + sht + ',IFERROR(ROUNDUP(ROUND(SUMIF(' + rHN + ',' + B + ',' + rHS + ')/' + sw + ',6),0),""),SUMIF(' + rHN + ',' + B + ',' + rHR + '))))';
         row[4] = '=IF(' + k + '=' + n + '+1,' + above("E") + ',IF(' + k + '>' + n + ',"",SUMIF(' + rHN + ',' + B + ',' + rHS + ')))';
         row[5] = '=IF(' + k + '=' + n + '+3,"Store Section:",IF(' + k + '>' + n + ',"",IFERROR(INDEX(' + rHT + ',MATCH(' + B + ',' + rHN + ',0)),"")))';
-        row[6] = '=IF(' + k + '=' + n + '+1,' + above("G") + ',IF(' + k + '>' + n + ',"",IF(' + bar + ',' + C + '/1000*' + D + '*' + F + ',IF(' + sht + ',' + D + '*' + sw + ',SUMIF(' + rHN + ',' + B + ',' + rHU + ')))))';
+        row[6] = '=IF(' + k + '=' + n + '+1,' + above("G") + ',IF(' + k + '>' + n + ',"",IF(' + bar + ',' + C + '/1000*' + D + '*' + F + ',IF(' + sht + ',IFERROR(' + D + '*' + sw + ',SUMIF(' + rHN + ',' + B + ',' + rHS + ')),SUMIF(' + rHN + ',' + B + ',' + rHU + ')))))';
         row[8] = '=IF(' + k + '=' + n + '+3,"Production","")';
         row[11] = '=IF(' + k + '=' + n + '+3,"Engineering","")';
         out.push(row);
@@ -706,7 +773,7 @@
       datas.forEach(function (d, idx) {
         addGrowCf(cs, 1 + STRIDE * (idx + 1), PAD + 5, PAD + PL_LAST, "$" + NC + "$" + (6 + idx), PAD + 4);
       });
-      cs.getRange(HN + ":" + colLetter(hs + 12)).columnHidden = true;
+      cs.getRange(HN + ":" + colLetter(hs + 13)).columnHidden = true;
     });
     return { lastRow: mainLast };
   }
@@ -1422,6 +1489,21 @@
       selectedSet = {};
       opts.sheets.forEach(function (n) { selectedSet[String(n).trim().toLowerCase()] = true; });
     }
+    // Gather fallback kg/m² Sheet Specs from built-in local storage in case Master was removed during flatten
+    var fallbackSpecs = [];
+    try {
+      if (root.BomSync && typeof root.BomSync.readLocalMaster === "function") {
+        var localRes = await root.BomSync.readLocalMaster();
+        if (localRes && Array.isArray(localRes.list) && localRes.list.length) {
+          var tmpMaster = {};
+          localRes.list.forEach(function (m, idx) {
+            if (m && m.material) tmpMaster[m.material] = { order: idx, unit: m.unit, area: m.area, sl: m.sl, sw: m.sw };
+          });
+          fallbackSpecs = buildSheetSpecs(tmpMaster);
+        }
+      }
+    } catch (eSpec) { /* non-fatal */ }
+
     var fixed = [], skipped = [];
     await runExcel(async function (context) {
       var wb = context.workbook;
@@ -1435,12 +1517,22 @@
       }
       if (!conv.length) throw new Error("No converted (plain) BOM sheets found to repair.");
 
+      // Prefer workbook Master Unique Materials if still present (partial flatten)
+      var sheetSpecs = fallbackSpecs;
+      try {
+        var wbMaster = await readMaster(context, wb);
+        var wbSpecs = buildSheetSpecs(wbMaster);
+        if (wbSpecs.length) sheetSpecs = wbSpecs;
+      } catch (eNoMaster) { /* converted workbook has no Master sheet */ }
+
       var loads = conv.map(function (ws) {
         return {
           ws: ws,
           colI: ws.getRange("I1:I" + BOTTOM).load("values"),
+          colJ: ws.getRange("J5:J" + BOTTOM).load("formulas"),
           pl: ws.getRange("O5:AA" + PL_LAST).load(["formulas", "values"]),
-          ae12: ws.getRange("AE1:AE2").load(["values", "formulas"])
+          ae12: ws.getRange("AE1:AE2").load(["values", "formulas"]),
+          specs: ws.getRange("AH5:AJ54").load("values")
         };
       });
       await context.sync();
@@ -1467,6 +1559,35 @@
           return;
         }
 
+        // Upgrade legacy kg/m² Total Weight formulas so combined (merged) Length/Width cells act as Area
+        if (tot > 5) {
+          var jChanged = false;
+          var jSlice = L.colJ.formulas.slice(0, tot - 5);
+          var jUp = jSlice.map(function (row, idx) {
+            var jf = String(row[0] || "");
+            var rr = 5 + idx;
+            if (/^=I\d+\*G\d+\*H\d+\*D\d+\*E\d+\/10\^6$/i.test(jf)) {
+              jChanged = true;
+              return [areaWeightFormula(rr)];
+            }
+            return [row[0]];
+          });
+          if (jChanged) L.ws.getRange("J5:J" + (tot - 1)).formulas = jUp;
+        }
+
+        // Preserve existing AH5:AJ54 Sheet Specs or populate from Master / local storage
+        var existingHasSpecs = L.specs.values.some(function (r) { return !isBlank(r[0]); });
+        var specEnd = 0;
+        if (existingHasSpecs) {
+          specEnd = 54;
+          L.ws.getRange("AH:AJ").columnHidden = true;
+        } else if (sheetSpecs.length) {
+          specEnd = Math.max(54, 4 + sheetSpecs.length);
+          L.ws.getRange("AH4:AJ4").values = [["Sheet Material", "Sheet Size", "Sheet Weight (kg)"]];
+          L.ws.getRange("AH5:AJ" + (4 + sheetSpecs.length)).values = sheetSpecs;
+          L.ws.getRange("AH:AJ").columnHidden = true;
+        }
+
         L.ws.getRange("AB5:AB" + BOTTOM).clear("Contents");
         L.ws.getRange("AB:AB").columnHidden = true;
         setDynamicFormulas(L.ws.getRange("AB5"), [[ab5Formula(tot)]]);
@@ -1475,7 +1596,7 @@
           // Full rebuild of the growing purchase list & header counters, preserving any typed Stock/PO inputs
           var plRows = [];
           for (var rb = 5; rb <= PL_LAST; rb++) {
-            var fb = plFormulas(rb, tot);
+            var fb = plFormulas(rb, tot, specEnd);
             var existingRow = L.pl.values[rb - 5] || [];
             var existingF = L.pl.formulas[rb - 5] || [];
             var keep = function (off) {
@@ -1513,14 +1634,18 @@
           if (lastRow < 8) lastRow = PL_LAST;
 
           setDynamicFormulas(L.ws.getRange("AE2"), [[ae2Formula()]]);
-          var pCol = [], rCol = [];
+          var pCol = [], qCol = [], rCol = [], uCol = [];
           for (var r = 5; r <= lastRow; r++) {
-            var f = plFormulas(r, tot);
+            var f = plFormulas(r, tot, specEnd);
             pCol.push([f.P]);
+            qCol.push([f.Q]);
             rCol.push([f.R]);
+            uCol.push([f.U]);
           }
           setDynamicFormulas(L.ws.getRange("P5:P" + lastRow), pCol);
+          setDynamicFormulas(L.ws.getRange("Q5:Q" + lastRow), qCol);
           setDynamicFormulas(L.ws.getRange("R5:R" + lastRow), rCol);
+          setDynamicFormulas(L.ws.getRange("U5:U" + lastRow), uCol);
         }
         fixed.push(L.ws.name);
       });
@@ -1710,6 +1835,8 @@
     inspectWorkbook: inspectWorkbook,
     repairGrowingNames: repairGrowingNames,
     plFormulas: plFormulas,
+    areaWeightFormula: areaWeightFormula,
+    buildSheetSpecs: buildSheetSpecs,
     ab5Formula: ab5Formula,
     ae2Formula: ae2Formula,
     compileMaterials: compileMaterials,
