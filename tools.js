@@ -239,7 +239,7 @@
   }
   function canonicalTotalWtFormula(bomName, rowNum) {
     var prev = rowNum - 1;
-    return '=IF(ROW()=$M$4+1,SUM(J$5:J' + prev + '),IF(' + bomName + '[[#This Row],[Mat Row]]="","",IF(INDEX(WtUnit,' + bomName + '[[#This Row],[Mat Row]])="kg/m",' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*' + bomName + '[[#This Row],[Length]]/1000*INDEX(LinWt,' + bomName + '[[#This Row],[Mat Row]]),IF(INDEX(WtUnit,' + bomName + '[[#This Row],[Mat Row]])="kg/m²",' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*IF(ISNUMBER(' + bomName + '[[#This Row],[Length]]),IF(ISNUMBER(' + bomName + '[[#This Row],[Width]]),' + bomName + '[[#This Row],[Length]]*' + bomName + '[[#This Row],[Width]]/10^6,' + bomName + '[[#This Row],[Length]]),0)*INDEX(AreaWt,' + bomName + '[[#This Row],[Mat Row]]),' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*INDEX(PieceWt,' + bomName + '[[#This Row],[Mat Row]])))))';
+    return '=IF(ROW()=$M$4+1,SUM(J$5:J' + prev + '),IF(' + bomName + '[[#This Row],[Mat Row]]="","",IF(INDEX(WtUnit,' + bomName + '[[#This Row],[Mat Row]])="kg/m",' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*' + bomName + '[[#This Row],[Length]]/1000*INDEX(LinWt,' + bomName + '[[#This Row],[Mat Row]]),IF(INDEX(WtUnit,' + bomName + '[[#This Row],[Mat Row]])="kg/m²",' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*IF(ISNUMBER(' + bomName + '[[#This Row],[Length]]),IF(ISNUMBER(' + bomName + '[[#This Row],[Width]]),' + bomName + '[[#This Row],[Length]]*' + bomName + '[[#This Row],[Width]]/10^6,' + bomName + '[[#This Row],[Length]]/10^6),0)*INDEX(AreaWt,' + bomName + '[[#This Row],[Mat Row]]),' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*INDEX(PieceWt,' + bomName + '[[#This Row],[Mat Row]])))))';
   }
 
   /* ---------------- Master table & Named Ranges + Validation ---------------- */
@@ -861,8 +861,8 @@
     } catch (e) { /* non-fatal on hosts without sheet-scoped names */ }
   }
 
-  /* Tightens legacy 2,000-row Conditional Formatting rules, removes cross-sheet INDEX(WtUnit,...) CF lookups,
-   * and consolidates the 13 ROW()=$M$4+1 / ROW()=$AB$4+6 border CF rules down to 4 clean rules. */
+  /* Tightens legacy 2,000-row Conditional Formatting rules, restores missing CF if wiped, removes cross-sheet
+   * INDEX(WtUnit,...) CF lookups, and consolidates the 13 ROW() border CF rules down to 4 clean rules safely. */
   async function trimBloatedBomCf(context, ws, tableEnd) {
     try {
       var probe = tableEnd < 2000 ? ws.getRange("A" + (tableEnd + 1) + ":L" + (tableEnd + 1)) : null;
@@ -871,10 +871,13 @@
       d6Cf.load("items/type");
       var bomCf = ws.getRange("A6:L" + tableEnd).conditionalFormats;
       bomCf.load("items/id");
+      var allCf = ws.getRange().conditionalFormats;
+      allCf.load("items/id");
       await context.sync();
 
       var hasBloat = !!(probe && probe.conditionalFormats.items.length > 0);
       var hasManyRowRules = bomCf.items.length > 10;
+      var hasMissingCf = bomCf.items.length < 7;
       var hasCrossSheet = false;
       if (d6Cf.items.length) {
         var customRules = d6Cf.items.filter(function (it) { return it.type === "Custom"; });
@@ -887,11 +890,12 @@
         }
       }
 
-      if (!hasBloat && !hasCrossSheet && !hasManyRowRules) return;
+      if (!hasBloat && !hasCrossSheet && !hasManyRowRules && !hasMissingCf) return;
 
-      // Clear all CF on the sheet and rebuild the lean 11-rule set (zero cross-sheet CF, 4 consolidated ROW() border rules)
-      ws.getRange().conditionalFormats.clearAll();
+      var oldItems = (allCf && allCf.items) ? allCf.items.slice() : [];
+      var borderRules = [];
 
+      // Step 1: Add the 11 lean rules FIRST (never clear existing CF before new rules succeed!)
       var cfSec = ws.getRange("A6:L" + tableEnd).conditionalFormats.add("Custom");
       cfSec.custom.rule.formula = '=AND($C6="",$B6<>"")';
       cfSec.custom.format.font.bold = true;
@@ -920,10 +924,8 @@
         cf.custom.rule.formula = formula;
         cf.custom.format.font.color = "#9C0006";
         cf.custom.format.fill.color = "#FFC7CE";
-        ["EdgeLeft", "EdgeRight", "EdgeTop", "EdgeBottom"].forEach(function (e) {
-          cf.custom.format.borders.getItem(e).style = "Continuous";
-        });
         cf.stopIfTrue = false;
+        borderRules.push(cf);
       };
       // Pure same-sheet checks (zero cross-sheet INDEX(WtUnit,...) lookups!)
       addReqCf("D6:D" + tableEnd, '=AND(ISNUMBER($M6),$D6="",OR(ISNUMBER($I6),AND($I6="",$G6<>"",$J6=0)))');
@@ -934,10 +936,8 @@
         var cf = ws.getRange(addr).conditionalFormats.add("Custom");
         cf.custom.rule.formula = formula;
         if (bold) cf.custom.format.font.bold = true;
-        ["EdgeLeft", "EdgeRight", "EdgeTop", "EdgeBottom"].forEach(function (e) {
-          cf.custom.format.borders.getItem(e).style = "Continuous";
-        });
         cf.stopIfTrue = false;
+        borderRules.push(cf);
       };
       // 4 consolidated ROW() border rules instead of 13 separate rules
       addBorderCf("A6:L" + tableEnd, '=ROW()<=$M$4', false);
@@ -946,6 +946,28 @@
       addBorderCf("O6:AA33", '=ROW()=$AB$4+6', true);
 
       await context.sync();
+
+      // Step 2: Delete old rules only after the new rules have been committed safely
+      if (oldItems.length) {
+        for (var oi = 0; oi < oldItems.length; oi++) {
+          try { oldItems[oi].delete(); } catch (eDel) { /* ignore */ }
+        }
+        await context.sync();
+      }
+
+      // Step 3: Apply borders in an isolated sync so border quirks on older Excel hosts never drop CF rules
+      if (borderRules.length) {
+        try {
+          borderRules.forEach(function (cf) {
+            ["EdgeLeft", "EdgeRight", "EdgeTop", "EdgeBottom"].forEach(function (edge) {
+              var b = cf.custom.format.borders.getItem(edge);
+              b.color = "#000000";
+              b.style = "Continuous";
+            });
+          });
+          await context.sync();
+        } catch (eBorders) { /* keep font/fill CF even if border API is unsupported */ }
+      }
     } catch (e) { /* non-fatal */ }
   }
 
@@ -1041,9 +1063,10 @@
       }
       ws.getRange("A6:A" + tableEnd).formulas = snOut;
     }
-    // Upgrade legacy kg/m² Total Weight formula so combined/blank-Width Length cells represent Area (m²)
+    // Upgrade legacy or v2.7.0 kg/m² Total Weight formula so combined/blank-Width Length cells represent Area (mm²)
     var fJ6 = String(rJ6.formulas[0][0] || "");
-    if (isFormula(fJ6) && fJ6.indexOf("/10^6") >= 0 && fJ6.toUpperCase().indexOf("ISNUMBER(") < 0) {
+    if (isFormula(fJ6) && fJ6.indexOf("/10^6") >= 0 &&
+        (fJ6.toUpperCase().indexOf("ISNUMBER(") < 0 || fJ6.indexOf("[[#This Row],[Length]]),0)") >= 0)) {
       var jOut = new Array(bomRows);
       for (var jIdx = 0; jIdx < bomRows; jIdx++) {
         jOut[jIdx] = [canonicalTotalWtFormula(bomName, 6 + jIdx)];

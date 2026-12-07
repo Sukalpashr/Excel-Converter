@@ -94,7 +94,7 @@
   }
 
   function areaWeightFormula(r) {
-    return "=I" + r + "*G" + r + '*IF(H' + r + '="",1,H' + r + ")*IF(ISNUMBER(D" + r + "),IF(ISNUMBER(E" + r + "),D" + r + "*E" + r + "/10^6,D" + r + "),0)";
+    return "=I" + r + "*G" + r + '*IF(H' + r + '="",1,H' + r + ")*IF(ISNUMBER(D" + r + "),IF(ISNUMBER(E" + r + "),D" + r + "*E" + r + "/10^6,D" + r + "/10^6),0)";
   }
 
   function buildSheetSpecs(master) {
@@ -349,37 +349,40 @@
     var off = rowOffset;
     var L = function (c) { return colLetter(c0 + c); };
     var gtF = "=ROW()-" + off + "=" + nAddr + "+1";
+    var setCfEdges = function (cfObj, edges) {
+      edges.forEach(function (e) {
+        var b = cfObj.custom.format.borders.getItem(e);
+        b.color = "#000000";
+        b.style = "Continuous";
+      });
+    };
 
     // 1. Data rows: full grid borders on all 13 columns
     var cf = ws.getRange(L(0) + r1 + ":" + L(BLOCK - 1) + r2).conditionalFormats.add("Custom");
     cf.custom.rule.formula = "=ROW()-" + off + "<=" + nAddr;
-    ["EdgeLeft", "EdgeRight", "EdgeTop", "EdgeBottom"].forEach(function (e) {
-      cf.custom.format.borders.getItem(e).style = "Continuous";
-    });
+    setCfEdges(cf, ["EdgeLeft", "EdgeRight", "EdgeTop", "EdgeBottom"]);
     cf.stopIfTrue = false;
 
     // 2. Grand Total row: Top & Bottom across all 13 columns
     var cfTB = ws.getRange(L(0) + r1 + ":" + L(BLOCK - 1) + r2).conditionalFormats.add("Custom");
     cfTB.custom.rule.formula = gtF;
-    cfTB.custom.format.borders.getItem("EdgeTop").style = "Continuous";
-    cfTB.custom.format.borders.getItem("EdgeBottom").style = "Continuous";
+    setCfEdges(cfTB, ["EdgeTop", "EdgeBottom"]);
     cfTB.stopIfTrue = false;
 
     // 3. Grand Total row: Left on col 0 (O), Right on col 3 (R), Left+Right on cols 4..12 (S..AA)
     var cfL = ws.getRange(L(0) + r1 + ":" + L(0) + r2).conditionalFormats.add("Custom");
     cfL.custom.rule.formula = gtF;
-    cfL.custom.format.borders.getItem("EdgeLeft").style = "Continuous";
+    setCfEdges(cfL, ["EdgeLeft"]);
     cfL.stopIfTrue = false;
 
     var cfR = ws.getRange(L(3) + r1 + ":" + L(3) + r2).conditionalFormats.add("Custom");
     cfR.custom.rule.formula = gtF;
-    cfR.custom.format.borders.getItem("EdgeRight").style = "Continuous";
+    setCfEdges(cfR, ["EdgeRight"]);
     cfR.stopIfTrue = false;
 
     var cfLR = ws.getRange(L(4) + r1 + ":" + L(BLOCK - 1) + r2).conditionalFormats.add("Custom");
     cfLR.custom.rule.formula = gtF;
-    cfLR.custom.format.borders.getItem("EdgeLeft").style = "Continuous";
-    cfLR.custom.format.borders.getItem("EdgeRight").style = "Continuous";
+    setCfEdges(cfLR, ["EdgeLeft", "EdgeRight"]);
     cfLR.stopIfTrue = false;
 
     // 4. Grand Total row: Bold on cols 1 (P), 4 (S), 6 (U), 8 (W), 11 (Z)
@@ -1559,14 +1562,15 @@
           return;
         }
 
-        // Upgrade legacy kg/m² Total Weight formulas so combined (merged) Length/Width cells act as Area
+        // Upgrade legacy or v2.7.0 kg/m² Total Weight formulas so combined (merged) Length/Width cells act as Area (mm²)
         if (tot > 5) {
           var jChanged = false;
           var jSlice = L.colJ.formulas.slice(0, tot - 5);
           var jUp = jSlice.map(function (row, idx) {
             var jf = String(row[0] || "");
             var rr = 5 + idx;
-            if (/^=I\d+\*G\d+\*H\d+\*D\d+\*E\d+\/10\^6$/i.test(jf)) {
+            if (/^=I\d+\*G\d+\*H\d+\*D\d+\*E\d+\/10\^6$/i.test(jf) ||
+                /^=I\d+\*G\d+\*IF\(H\d+="",1,H\d+\)\*IF\(ISNUMBER\(D\d+\),IF\(ISNUMBER\(E\d+\),D\d+\*E\d+\/10\^6,D\d+\),0\)$/i.test(jf)) {
               jChanged = true;
               return [areaWeightFormula(rr)];
             }
