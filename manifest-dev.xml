@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xsi:type="TaskPaneApp">
+  <Id>b8f4d21a-7c3e-4b9a-9e21-4f8a6c1d9e72</Id>
+  <Version>2.8.0.0</Version>
+  <ProviderName>BOM Tools</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="BOM Tools (Test)"/>
+  <Description DefaultValue="Testing/staging build of BOM Tools for verifying updates before pushing to production."/>
+  <IconUrl DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/assets/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/assets/icon-64.png"/>
+  <SupportUrl DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/"/>
+  <AppDomains>
+    <AppDomain>https://sukalpashr.github.io/Excel-Converter-Test/</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Workbook"/>
+  </Hosts>
+  <Requirements>
+    <Sets>
+      <Set Name="ExcelApi" MinVersion="1.9"/>
+    </Sets>
+  </Requirements>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/taskpane.html"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Workbook">
+        <DesktopFormFactor>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="BomGroupDev">
+                <Label resid="Group.Label"/>
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16"/>
+                  <bt:Image size="32" resid="Icon.32"/>
+                  <bt:Image size="80" resid="Icon.80"/>
+                </Icon>
+                <Control xsi:type="Button" id="BomButtonDev">
+                  <Label resid="Button.Label"/>
+                  <Supertip>
+                    <Title resid="Button.Label"/>
+                    <Description resid="Button.Tip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16"/>
+                    <bt:Image size="32" resid="Icon.32"/>
+                    <bt:Image size="80" resid="Icon.80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>BomTaskpaneDev</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon.16" DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/assets/icon-16.png"/>
+        <bt:Image id="Icon.32" DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/assets/icon-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/assets/icon-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://sukalpashr.github.io/Excel-Converter-Test/taskpane.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="Group.Label" DefaultValue="BOM Tools Test"/>
+        <bt:String id="Button.Label" DefaultValue="BOM Dev"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="Button.Tip" DefaultValue="Open the BOM Tools staging/test panel before promoting changes to production."/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>
