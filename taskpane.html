@@ -4,30 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BOM Tools</title>
-<script>
-  (function () {
-    try {
-      var q = (window.location && window.location.search) || "";
-      var hasOfficeHost = /_host_Info=|xdm_e=/i.test(q) ||
-        (window.name && /_host_Info|xdm_e/i.test(window.name)) ||
-        (window.external && typeof window.external.GetContext !== "undefined");
-      if (!hasOfficeHost) window.OsfOptOut = true;
-      window.__bomOrigPushState = window.history && window.history.pushState;
-      window.__bomOrigReplaceState = window.history && window.history.replaceState;
-    } catch (e) {
-      window.OsfOptOut = true;
-    }
-  })();
-</script>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-<script>
-  (function () {
-    try {
-      if (window.__bomOrigPushState && window.history) window.history.pushState = window.__bomOrigPushState;
-      if (window.__bomOrigReplaceState && window.history) window.history.replaceState = window.__bomOrigReplaceState;
-    } catch (e) {}
-  })();
-</script>
 <style>
   :root {
     --brand: #1D6F42;
@@ -1073,7 +1050,7 @@
   }
   .log:empty { display: none; }
 </style>
-</head>
+<script src="/_aistudio-iframe.js?v=29045eb3"></script></head>
 <body>
   <header class="topbar">
     <div class="brand-row">

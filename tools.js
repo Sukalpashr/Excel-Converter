@@ -858,7 +858,7 @@
   }
 
   /* Tightens legacy 2,000-row Conditional Formatting rules, removes cross-sheet INDEX(WtUnit,...) CF lookups,
-   * and consolidates the 13 ROW() border CF rules down to 4 clean rules on A6:L305 / O6:AA33. */
+   * and consolidates the 13 ROW()=$M$4+1 / ROW()=$AB$4+6 border CF rules down to 4 clean rules. */
   async function trimBloatedBomCf(context, ws, tableEnd) {
     try {
       var probe = tableEnd < 2000 ? ws.getRange("A" + (tableEnd + 1) + ":L" + (tableEnd + 1)) : null;
@@ -885,14 +885,8 @@
 
       if (!hasBloat && !hasCrossSheet && !hasManyRowRules) return;
 
+      // Clear all CF on the sheet and rebuild the lean 11-rule set (zero cross-sheet CF, 4 consolidated ROW() border rules)
       ws.getRange().conditionalFormats.clearAll();
-      await context.sync();
-
-      var setCfBorders = function (cf) {
-        ["EdgeLeft", "EdgeRight", "EdgeTop", "EdgeBottom"].forEach(function (edge) {
-          cf.custom.format.borders.getItem(edge).style = "Continuous";
-        });
-      };
 
       var cfSec = ws.getRange("A6:L" + tableEnd).conditionalFormats.add("Custom");
       cfSec.custom.rule.formula = '=AND($C6="",$B6<>"")';
@@ -922,7 +916,9 @@
         cf.custom.rule.formula = formula;
         cf.custom.format.font.color = "#9C0006";
         cf.custom.format.fill.color = "#FFC7CE";
-        setCfBorders(cf);
+        ["EdgeLeft", "EdgeRight", "EdgeTop", "EdgeBottom"].forEach(function (e) {
+          cf.custom.format.borders.getItem(e).style = "Continuous";
+        });
         cf.stopIfTrue = false;
       };
       // Pure same-sheet checks (zero cross-sheet INDEX(WtUnit,...) lookups!)
@@ -933,8 +929,10 @@
       var addBorderCf = function (addr, formula, bold) {
         var cf = ws.getRange(addr).conditionalFormats.add("Custom");
         cf.custom.rule.formula = formula;
-        setCfBorders(cf);
         if (bold) cf.custom.format.font.bold = true;
+        ["EdgeLeft", "EdgeRight", "EdgeTop", "EdgeBottom"].forEach(function (e) {
+          cf.custom.format.borders.getItem(e).style = "Continuous";
+        });
         cf.stopIfTrue = false;
       };
       // 4 consolidated ROW() border rules instead of 13 separate rules
