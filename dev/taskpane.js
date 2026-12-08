@@ -1,7 +1,8 @@
 /* taskpane.js - UI controller for BOM Tools task pane */
 "use strict";
 
-var ADDIN_VERSION = "2.9";
+var ADDIN_VERSION = "6.0";
+var NEST_STORAGE_KEY = "bomNestOpts";
 var $ = function (id) { return document.getElementById(id); };
 var state = {
   ok: false,
@@ -1991,6 +1992,62 @@ async function openCopy(logger, tipText) {
   state.busy = false; updateButtons();
 }
 
+function getNestOpts() {
+  var nest2D = $("conv-nest-2d") ? !!$("conv-nest-2d").checked : true;
+  var rawW = $("conv-area-waste") ? $("conv-area-waste").value : "25";
+  var areaWastePct = (rawW === "" || rawW === null) ? 25 : Number(rawW);
+  if (!isFinite(areaWastePct) || areaWastePct < 0) areaWastePct = 0;
+  if (areaWastePct > 200) areaWastePct = 200;
+  var rawK = $("conv-kerf") ? $("conv-kerf").value : "0";
+  var kerfMm = (rawK === "" || rawK === null) ? 0 : Number(rawK);
+  if (!isFinite(kerfMm) || kerfMm < 0) kerfMm = 0;
+  if (kerfMm > 50) kerfMm = 50;
+  return { nest2D: nest2D, areaWastePct: areaWastePct, kerfMm: kerfMm };
+}
+
+function updateNestMeta() {
+  var meta = $("conv-nest-meta");
+  if (!meta) return;
+  var o = getNestOpts();
+  if (!o.nest2D && o.areaWastePct === 0) {
+    meta.textContent = "Weight only";
+    meta.className = "sum-meta";
+    return;
+  }
+  var parts = [];
+  if (o.nest2D) parts.push("2D");
+  if (o.areaWastePct > 0) parts.push("+" + o.areaWastePct + "% area");
+  if (o.nest2D && o.kerfMm > 0) parts.push(o.kerfMm + "mm kerf");
+  meta.textContent = parts.join(" · ");
+  meta.className = "sum-meta ok";
+}
+
+function saveNestOpts() {
+  try {
+    localStorage.setItem(NEST_STORAGE_KEY, JSON.stringify(getNestOpts()));
+  } catch (e) { /* ignore storage errors */ }
+  updateNestMeta();
+}
+
+function loadNestOpts() {
+  try {
+    var raw = localStorage.getItem(NEST_STORAGE_KEY);
+    if (raw) {
+      var o = JSON.parse(raw);
+      if (o && typeof o === "object") {
+        if ($("conv-nest-2d") && typeof o.nest2D === "boolean") $("conv-nest-2d").checked = o.nest2D;
+        if ($("conv-area-waste") && typeof o.areaWastePct === "number" && isFinite(o.areaWastePct)) {
+          $("conv-area-waste").value = String(o.areaWastePct);
+        }
+        if ($("conv-kerf") && typeof o.kerfMm === "number" && isFinite(o.kerfMm)) {
+          $("conv-kerf").value = String(o.kerfMm);
+        }
+      }
+    }
+  } catch (e) { /* ignore */ }
+  updateNestMeta();
+}
+
 async function convert() {
   var picked = getPickedSheets("conv-sheets");
   if (!picked.length) {
@@ -1998,6 +2055,7 @@ async function convert() {
     return;
   }
   var mode = document.querySelector('input[name="mode"]:checked').value;
+  var nest = getNestOpts();
   var isProj = !!(state.projectMode && state.projectMode.isProject);
   var isFullFlatten = state.autoBomCount > 0 && picked.length >= state.autoBomCount;
   var autoSaveProj = isProj && isFullFlatten && $("conv-save-proj") && $("conv-save-proj").checked;
@@ -2016,7 +2074,10 @@ async function convert() {
     }
     var warnings = await BomConvert.convertWorkbook(mode, log, {
       compiled: $("compiled").checked,
-      sheets: picked
+      sheets: picked,
+      nest2D: nest.nest2D,
+      areaWastePct: nest.areaWastePct,
+      kerfMm: nest.kerfMm
     });
     log("Done! Flattened " + picked.length + " sheet(s). Review the sheets, then use File > Save As to save.");
     warnings.forEach(function (w) { log("WARNING: " + w); });
@@ -2034,10 +2095,16 @@ async function repairGrowingNames() {
     repairNamesLog("Select at least one converted sheet above first.", true);
     return;
   }
+  var nest = getNestOpts();
   state.busy = true; updateButtons();
   repairNamesLog("", true);
   try {
-    var r = await BomConvert.repairGrowingNames(repairNamesLog, { sheets: picked });
+    var r = await BomConvert.repairGrowingNames(repairNamesLog, {
+      sheets: picked,
+      nest2D: nest.nest2D,
+      areaWastePct: nest.areaWastePct,
+      kerfMm: nest.kerfMm
+    });
     if (r.fixed.length) {
       repairNamesLog("Done! Upgraded " + r.fixed.length + " sheet(s) to Excel 365 dynamic purchase lists.");
     } else {
@@ -2210,6 +2277,10 @@ function bootAddin(info) {
   }
   var isExcel = !!(info && typeof Office !== "undefined" && Office.HostType && info.host === Office.HostType.Excel);
   state.inExcel = isExcel;
+  loadNestOpts();
+  if ($("conv-nest-2d")) $("conv-nest-2d").onchange = saveNestOpts;
+  if ($("conv-area-waste")) $("conv-area-waste").oninput = saveNestOpts;
+  if ($("conv-kerf")) $("conv-kerf").oninput = saveNestOpts;
   if (!isExcel) {
     $("home-wb-status").textContent = "This add-in runs inside Microsoft Excel.";
     TABS.forEach(function (t) { $("tab-" + t).onclick = function () { showTab(t); }; });
