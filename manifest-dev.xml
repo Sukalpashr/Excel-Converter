@@ -4,7 +4,7 @@
            xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
            xsi:type="TaskPaneApp">
   <Id>b8f4d21a-7c3e-4b9a-9e21-4f8a6c1d9e72</Id>
-  <Version>2.8.0.0</Version>
+  <Version>2.9.0.0</Version>
   <ProviderName>BOM Tools</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="BOM Tools (Test)"/>

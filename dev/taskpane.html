@@ -8,15 +8,15 @@
   (function () {
     try {
       var q = (window.location && window.location.search) || "";
+      var host = (window.location && window.location.hostname) || "";
       var hasOfficeHost = /_host_Info=|xdm_e=/i.test(q) ||
         (window.name && /_host_Info|xdm_e/i.test(window.name)) ||
         (window.external && typeof window.external.GetContext !== "undefined");
-      if (!hasOfficeHost) window.OsfOptOut = true;
+      var isPreviewHost = /(?:^|\.)(?:run\.app|localhost|127\.0\.0\.1)$/i.test(host);
+      if (isPreviewHost && !hasOfficeHost) window.OsfOptOut = true;
       window.__bomOrigPushState = window.history && window.history.pushState;
       window.__bomOrigReplaceState = window.history && window.history.replaceState;
-    } catch (e) {
-      window.OsfOptOut = true;
-    }
+    } catch (e) {}
   })();
 </script>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
@@ -1082,7 +1082,7 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
         </span>
         <h1>BOM Tools</h1>
-        <span id="hdr-version" class="brand-ver" title="BOM Tools Add-in Version">v2.8</span>
+        <span id="hdr-version" class="brand-ver" title="BOM Tools Add-in Version">v2.9</span>
       </div>
       <button id="hdr-refresh" class="link-btn" title="Re-check this workbook">Refresh</button>
     </div>
@@ -1649,10 +1649,10 @@
     </section>
   </main>
 
-  <script src="convert.js?v=24"></script>
-  <script src="tools.js?v=24"></script>
-  <script src="template-data.js?v=24"></script>
-  <script src="sync.js?v=24"></script>
-  <script src="taskpane.js?v=24"></script>
+  <script src="convert.js?v=25"></script>
+  <script src="tools.js?v=25"></script>
+  <script src="template-data.js?v=25"></script>
+  <script src="sync.js?v=25"></script>
+  <script src="taskpane.js?v=25"></script>
 </body>
 </html>

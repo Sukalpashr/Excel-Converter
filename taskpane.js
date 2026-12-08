@@ -19,7 +19,8 @@ var state = {
   restProjectData: null,
   growingConvertedSheets: [],
   autoBomCount: 0,
-  projPickSet: null
+  projPickSet: null,
+  inExcel: false
 };
 
 function makeLog(id) {
@@ -275,6 +276,8 @@ function showTab(name, opts) {
     $("tab-" + t).setAttribute("aria-selected", t === name ? "true" : "false");
     $("page-" + t).hidden = (t !== name);
   });
+  if (name === "convert" && opts.submode) setConvertSubmode(opts.submode);
+  if (!state.inExcel) return;
   if (name === "home") { refreshHome(); refreshLocalFileStatus(); }
   if (name === "sheet") { refreshSheets(); refreshLocalFileStatus(); }
   if (name === "mat") {
@@ -285,7 +288,6 @@ function showTab(name, opts) {
     BomSync.watch(localLog, handleAutoSaveEvent);
   }
   if (name === "convert") {
-    if (opts.submode) setConvertSubmode(opts.submode);
     check(!opts.submode);
   }
 }
@@ -2188,13 +2190,23 @@ async function syncPush() {
 /* =====================================================================
  * Boot
  * ===================================================================== */
-Office.onReady(function (info) {
+function bootAddin(info) {
   if ($("hdr-version")) {
     $("hdr-version").textContent = "v" + ADDIN_VERSION + (window.BOM_OFFLINE_LTS ? " · Offline" : "");
     $("hdr-version").title = "BOM Tools Add-in v" + ADDIN_VERSION + (window.BOM_OFFLINE_LTS ? " (Offline Windows LTS)" : "");
   }
-  if (info.host !== Office.HostType.Excel) {
+  var isExcel = !!(info && typeof Office !== "undefined" && Office.HostType && info.host === Office.HostType.Excel);
+  state.inExcel = isExcel;
+  if (!isExcel) {
     $("home-wb-status").textContent = "This add-in runs inside Microsoft Excel.";
+    TABS.forEach(function (t) { $("tab-" + t).onclick = function () { showTab(t); }; });
+    $("qa-add").onclick = function () { showTab("sheet"); };
+    $("qa-mat").onclick = function () { showTab("mat"); };
+    $("qa-flatten").onclick = function () { showTab("convert", { submode: "flatten" }); };
+    $("qa-restore").onclick = function () { showTab("convert", { submode: "restore" }); };
+    $("cmode-flatten").onclick = function () { setConvertSubmode("flatten"); };
+    $("cmode-restore").onclick = function () { setConvertSubmode("restore"); };
+    $("hdr-refresh").onclick = function () { showTab(state.activeTab); };
     return;
   }
 
@@ -2334,4 +2346,12 @@ Office.onReady(function (info) {
   TABS.forEach(function (t) { $("tab-" + t).onclick = function () { showTab(t); }; });
   showTab("home");
   BomSync.watch(localLog, handleAutoSaveEvent);
-});
+}
+
+if (typeof Office !== "undefined" && Office.onReady) {
+  Office.onReady(bootAddin);
+} else if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", function () { bootAddin(null); });
+} else {
+  bootAddin(null);
+}

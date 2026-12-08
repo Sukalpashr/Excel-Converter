@@ -282,6 +282,7 @@
     var colM = o.helperM ? new Array(count) : null;
     var hChanged = false;
     var boldRows = [];
+    var mergeAreaRows = [];
 
     for (var idx = 0; idx < count; idx++) {
       var r = first + idx;
@@ -321,6 +322,11 @@
         colL[idx] = ['=IF(ISNUMBER(D' + r + '),D' + r + '*G' + r + '*H' + r + ',"")'];
       } else if (info.unit === KGM2) {
         colIJ[idx] = [info.area, areaWeightFormula(r)];
+        var dStr = String(S.val(oldRow, 4) == null ? "" : S.val(oldRow, 4)).trim();
+        var eStr = String(S.val(oldRow, 5) == null ? "" : S.val(oldRow, 5)).trim();
+        if (dStr !== "" && eStr === "") {
+          mergeAreaRows.push(r);
+        }
       } else {
         colIJ[idx] = [info.piece, "=I" + r + "*G" + r + "*H" + r];
       }
@@ -331,6 +337,11 @@
     ws.getRange("I" + first + ":J" + last).formulas = colIJ;
     ws.getRange("L" + first + ":L" + last).formulas = colL;
     if (colM) ws.getRange("M" + first + ":M" + last).formulas = colM;
+
+    for (var mi = 0; mi < mergeAreaRows.length; mi++) {
+      var mr = mergeAreaRows[mi];
+      ws.getRange("D" + mr + ":E" + mr).merge();
+    }
 
     // Group contiguous section-header rows so bold styling uses minimal API calls
     var bi = 0;

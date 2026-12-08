@@ -1,7 +1,7 @@
 /* taskpane.js - UI controller for BOM Tools task pane */
 "use strict";
 
-var ADDIN_VERSION = "2.8";
+var ADDIN_VERSION = "2.9";
 var $ = function (id) { return document.getElementById(id); };
 var state = {
   ok: false,
@@ -226,12 +226,13 @@ function renderSheetPicker(containerId, items, titleText) {
   items.forEach(function (item) {
     var name = typeof item === "string" ? item : item.name;
     var tag = typeof item === "string" ? "" : (item.tag || "");
+    var isChecked = (typeof item === "object" && item !== null && "checked" in item) ? !!item.checked : true;
     var row = document.createElement("label");
     row.className = "sheet-pick-item";
     var cb = document.createElement("input");
     cb.type = "checkbox";
     cb.value = name;
-    cb.checked = true;
+    cb.checked = isChecked;
     cb.onchange = function () {
       var boxes = el.querySelectorAll('input[type="checkbox"]');
       var toggleBtn = hdr.querySelector("button");
@@ -252,6 +253,12 @@ function renderSheetPicker(containerId, items, titleText) {
     }
     list.appendChild(row);
   });
+  var toggleBtnInit = hdr.querySelector("button");
+  if (toggleBtnInit) {
+    var initBoxes = list.querySelectorAll('input[type="checkbox"]');
+    var allInitOn = initBoxes.length > 0 && Array.prototype.every.call(initBoxes, function (b) { return b.checked; });
+    toggleBtnInit.textContent = allInitOn ? "None" : "All";
+  }
   el.appendChild(list);
   updateButtons();
 }
@@ -309,7 +316,10 @@ async function refreshHome() {
     var shInfo = null;
     try { shInfo = await BomTools.inspectSheets(); } catch (e) { shInfo = null; }
     var repairItems = (shInfo && shInfo.hasMaster && shInfo.bomSheets.length)
-      ? shInfo.bomSheets.map(function (s) { return { name: s.name, tag: s.hidden ? "template" : "" }; })
+      ? shInfo.bomSheets
+          .slice()
+          .sort(function (a, b) { return (a.hidden ? 1 : 0) - (b.hidden ? 1 : 0); })
+          .map(function (s) { return { name: s.name, tag: s.hidden ? "template" : "", checked: !s.hidden }; })
       : [];
     renderSheetPicker("home-repair-sheets", repairItems, "BOM sheets to repair");
     if ($("home-repair-drawer")) $("home-repair-drawer").hidden = !repairItems.length;
@@ -524,7 +534,10 @@ async function refreshSheets() {
     var hasRepairTarget = sheetInfo.hasMaster && names.length > 0;
     if ($("sh-repair-drawer")) $("sh-repair-drawer").hidden = !hasRepairTarget;
     var repairItems = hasRepairTarget
-      ? sheetInfo.bomSheets.map(function (s) { return { name: s.name, tag: s.hidden ? "template" : "" }; })
+      ? sheetInfo.bomSheets
+          .slice()
+          .sort(function (a, b) { return (a.hidden ? 1 : 0) - (b.hidden ? 1 : 0); })
+          .map(function (s) { return { name: s.name, tag: s.hidden ? "template" : "", checked: !s.hidden }; })
       : [];
     renderSheetPicker("sh-repair-sheets", repairItems, "BOM sheets to repair");
 
