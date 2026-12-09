@@ -1,7 +1,7 @@
 /* taskpane.js - UI controller for BOM Tools task pane */
 "use strict";
 
-var ADDIN_VERSION = "6.0";
+var ADDIN_VERSION = "6.0.1";
 var NEST_STORAGE_KEY = "bomNestOpts";
 var $ = function (id) { return document.getElementById(id); };
 var state = {
@@ -43,6 +43,7 @@ var projLog = makeLog("proj-log");
 var localLog = makeLog("local-log");
 var syncLog = makeLog("sync-log");
 var homeRepairLog = makeLog("home-repair-log");
+var homePackLog = makeLog("home-pack-log");
 
 function setDot(id, kind) {
   var el = $(id);
@@ -136,6 +137,7 @@ function updateButtons() {
   if ($("rest-repair-names-btn")) $("rest-repair-names-btn").disabled = state.busy || !state.growingConvertedSheets.length || !restPicked;
   if ($("sh-repair")) $("sh-repair").disabled = state.busy || !shRepPicked;
   if ($("home-repair-btn")) $("home-repair-btn").disabled = state.busy || !homeRepPicked;
+  if ($("home-pack-btn")) $("home-pack-btn").disabled = state.busy || !(state.ok && state.autoBomCount > 0);
 
   var hasSavedPick = $("proj-saved-select") && !!$("proj-saved-select").value;
   if ($("proj-saved-load-btn")) $("proj-saved-load-btn").disabled = state.busy || !hasSavedPick;
@@ -328,6 +330,10 @@ async function refreshHome() {
     if (info.masterMode) state.projectMode = info.masterMode;
     var hasAuto = info.master && info.bomSheets.length > 0;
     var hasConv = info.convertedSheets && info.convertedSheets.length > 0;
+    state.ok = hasAuto;
+    state.autoBomCount = info.bomSheets ? info.bomSheets.length : 0;
+    state.canRestore = hasConv;
+    if ($("home-nest-drawer")) $("home-nest-drawer").hidden = !hasAuto;
 
     if (hasAuto && !hasConv) {
       setDot("home-dot", "ok");
@@ -349,6 +355,13 @@ async function refreshHome() {
       st.className = "status";
       st.textContent = "Regular workbook (no BOM template yet). Click Add a BOM Sheet to set it up automatically.";
       $("qa-add").classList.add("highlight");
+    }
+    if (hasAuto && !livePack.bootSynced) {
+      livePack.bootSynced = true;
+      scheduleLivePackSync({ allSheets: true, delayMs: 200 });
+    }
+    if (hasAuto && livePack.on && !livePack.hasWorkbookEvent) {
+      initLivePackingWatcher();
     }
   } catch (e) {
     setDot("home-dot", "warn");
@@ -627,7 +640,7 @@ async function addSheet() {
     }
     var r = await BomTools.addBomSheet({
       name: $("sh-name").value, project: $("sh-project").value,
-      source: source, clear: clear
+      source: source, clear: clear, nestOpts: getNestOpts()
     }, shLog);
     addedName = r.name || "";
     r.warnings.forEach(function (w) { shLog("WARNING: " + w); });
@@ -657,7 +670,8 @@ async function repairWorkbook(logger, pickerId) {
   logger("", true);
   var repairedSheet = "";
   try {
-    var res = await BomTools.repairWorkbook(logger, picked ? { sheets: picked } : {});
+    var repOpts = picked ? { sheets: picked, nestOpts: getNestOpts() } : { nestOpts: getNestOpts() };
+    var res = await BomTools.repairWorkbook(logger, repOpts);
     repairedSheet = (res && res.lastVisibleSheet) || "";
   } catch (e) {
     logger("Repair failed: " + (e.message || JSON.stringify(e)));
@@ -1059,6 +1073,7 @@ function handleAutoSaveEvent(evt) {
   if (evt && evt.items && evt.items.length) recordAutoSave(evt);
   refreshMaterials(mat.mode === "edit" && mat.selected ? mat.selected.material : null);
   refreshLocalFileStatus();
+  if (state.inExcel) scheduleLivePackSync({ allSheets: true, delayMs: 250 });
 }
 
 function unitFields() {
@@ -1780,6 +1795,7 @@ async function saveMaterial() {
     state.busy = false;
     await refreshMaterials(keep);
     await refreshLocalFileStatus();
+    if (state.inExcel) scheduleLivePackSync({ allSheets: true, delayMs: 150 });
     if (!wasEdit) setMatMode("add");
   } catch (e) {
     matLog("Failed: " + (e.message || JSON.stringify(e)));
@@ -1830,6 +1846,7 @@ async function removeMaterial() {
     setMatMode("add");
     await refreshMaterials();
     await refreshLocalFileStatus();
+    if (state.inExcel) scheduleLivePackSync({ allSheets: true, delayMs: 150 });
   } catch (e) {
     matLog("Remove failed: " + (e.message || JSON.stringify(e)));
   }
@@ -1992,60 +2009,300 @@ async function openCopy(logger, tipText) {
   state.busy = false; updateButtons();
 }
 
-function getNestOpts() {
-  var nest2D = $("conv-nest-2d") ? !!$("conv-nest-2d").checked : true;
-  var rawW = $("conv-area-waste") ? $("conv-area-waste").value : "25";
-  var areaWastePct = (rawW === "" || rawW === null) ? 25 : Number(rawW);
+function clampNestOpts(raw) {
+  raw = raw || {};
+  var nest2D = raw.nest2D !== undefined ? !!raw.nest2D : true;
+  var areaWastePct = (raw.areaWastePct === "" || raw.areaWastePct === null || raw.areaWastePct === undefined)
+    ? 25
+    : Number(raw.areaWastePct);
   if (!isFinite(areaWastePct) || areaWastePct < 0) areaWastePct = 0;
   if (areaWastePct > 200) areaWastePct = 200;
-  var rawK = $("conv-kerf") ? $("conv-kerf").value : "0";
-  var kerfMm = (rawK === "" || rawK === null) ? 0 : Number(rawK);
+  var kerfMm = (raw.kerfMm === "" || raw.kerfMm === null || raw.kerfMm === undefined)
+    ? 0
+    : Number(raw.kerfMm);
   if (!isFinite(kerfMm) || kerfMm < 0) kerfMm = 0;
   if (kerfMm > 50) kerfMm = 50;
   return { nest2D: nest2D, areaWastePct: areaWastePct, kerfMm: kerfMm };
 }
 
-function updateNestMeta() {
-  var meta = $("conv-nest-meta");
-  if (!meta) return;
-  var o = getNestOpts();
-  if (!o.nest2D && o.areaWastePct === 0) {
-    meta.textContent = "Weight only";
-    meta.className = "sum-meta";
-    return;
-  }
-  var parts = [];
-  if (o.nest2D) parts.push("2D");
-  if (o.areaWastePct > 0) parts.push("+" + o.areaWastePct + "% area");
-  if (o.nest2D && o.kerfMm > 0) parts.push(o.kerfMm + "mm kerf");
-  meta.textContent = parts.join(" · ");
-  meta.className = "sum-meta ok";
+function readNestOptsFrom(prefix) {
+  var cb = $(prefix + "-nest-2d");
+  var aw = $(prefix + "-area-waste");
+  var kf = $(prefix + "-kerf");
+  return clampNestOpts({
+    nest2D: cb ? cb.checked : true,
+    areaWastePct: aw ? aw.value : "25",
+    kerfMm: kf ? kf.value : "0"
+  });
 }
 
-function saveNestOpts() {
+function applyNestOptsToInputs(o, skipPrefix) {
+  ["conv", "home"].forEach(function (pfx) {
+    if (skipPrefix === pfx) return;
+    if ($(pfx + "-nest-2d") && typeof o.nest2D === "boolean") $(pfx + "-nest-2d").checked = o.nest2D;
+    if ($(pfx + "-area-waste") && typeof o.areaWastePct === "number" && isFinite(o.areaWastePct)) {
+      $(pfx + "-area-waste").value = String(o.areaWastePct);
+    }
+    if ($(pfx + "-kerf") && typeof o.kerfMm === "number" && isFinite(o.kerfMm)) {
+      $(pfx + "-kerf").value = String(o.kerfMm);
+    }
+  });
+}
+
+function getNestOpts() {
+  if ($("conv-nest-2d")) return readNestOptsFrom("conv");
+  if ($("home-nest-2d")) return readNestOptsFrom("home");
+  return clampNestOpts({});
+}
+
+function updateNestMeta() {
+  var o = getNestOpts();
+  var text, cls;
+  if (!o.nest2D && o.areaWastePct === 0) {
+    text = "Weight only";
+    cls = "sum-meta";
+  } else {
+    var parts = [];
+    if (o.nest2D) parts.push("2D");
+    if (o.areaWastePct > 0) parts.push("+" + o.areaWastePct + "% area");
+    if (o.nest2D && o.kerfMm > 0) parts.push(o.kerfMm + "mm kerf");
+    text = parts.join(" · ");
+    cls = "sum-meta ok";
+  }
+  ["conv-nest-meta", "home-nest-meta"].forEach(function (id) {
+    var meta = $(id);
+    if (!meta) return;
+    meta.textContent = text;
+    meta.className = cls;
+  });
+}
+
+function saveNestOpts(fromPrefix, syncLive) {
+  var o = fromPrefix ? readNestOptsFrom(fromPrefix) : getNestOpts();
+  applyNestOptsToInputs(o, fromPrefix);
   try {
-    localStorage.setItem(NEST_STORAGE_KEY, JSON.stringify(getNestOpts()));
+    localStorage.setItem(NEST_STORAGE_KEY, JSON.stringify(o));
   } catch (e) { /* ignore storage errors */ }
   updateNestMeta();
+  if (syncLive && state.inExcel && state.ok && state.autoBomCount > 0) {
+    scheduleLivePackSync({ allSheets: true, forceAllowance: true, delayMs: 450 });
+  }
 }
 
 function loadNestOpts() {
   try {
     var raw = localStorage.getItem(NEST_STORAGE_KEY);
     if (raw) {
-      var o = JSON.parse(raw);
-      if (o && typeof o === "object") {
-        if ($("conv-nest-2d") && typeof o.nest2D === "boolean") $("conv-nest-2d").checked = o.nest2D;
-        if ($("conv-area-waste") && typeof o.areaWastePct === "number" && isFinite(o.areaWastePct)) {
-          $("conv-area-waste").value = String(o.areaWastePct);
-        }
-        if ($("conv-kerf") && typeof o.kerfMm === "number" && isFinite(o.kerfMm)) {
-          $("conv-kerf").value = String(o.kerfMm);
-        }
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        applyNestOptsToInputs(clampNestOpts(parsed), "");
       }
     }
   } catch (e) { /* ignore */ }
   updateNestMeta();
+}
+
+var livePack = {
+  on: false,
+  hasWorkbookEvent: false,
+  watchedSheetIds: {},
+  masterId: "",
+  timer: null,
+  busy: false,
+  bootSynced: false,
+  pendingSheetIds: {},
+  pendingAll: false,
+  pendingFromAe4: false
+};
+
+function colLettersToNum(letters) {
+  var n = 0;
+  for (var i = 0; i < letters.length; i++) {
+    n = n * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return n;
+}
+
+function inspectChangedBomAddress(addr) {
+  var out = { relevant: false, fromAe4: false };
+  var parts = String(addr || "").split(",");
+  for (var i = 0; i < parts.length; i++) {
+    var token = parts[i].trim();
+    var bang = token.lastIndexOf("!");
+    if (bang >= 0) token = token.slice(bang + 1);
+    token = token.replace(/\$/g, "").toUpperCase();
+    if (!token) continue;
+
+    var rowMatch = token.match(/^(\d+):(\d+)$/);
+    if (rowMatch) {
+      if (Number(rowMatch[2]) >= 6) out.relevant = true;
+      continue;
+    }
+
+    var m = token.match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/);
+    if (m) {
+      var c1 = colLettersToNum(m[1]), r1 = Number(m[2]);
+      var c2 = m[3] ? colLettersToNum(m[3]) : c1;
+      var r2 = m[4] ? Number(m[4]) : r1;
+      var cMin = Math.min(c1, c2), cMax = Math.max(c1, c2);
+      var rMin = Math.min(r1, r2), rMax = Math.max(r1, r2);
+      // AE is col 31, row 4
+      if (cMin <= 31 && cMax >= 31 && rMin <= 4 && rMax >= 4) {
+        out.relevant = true;
+        out.fromAe4 = true;
+      }
+      // Columns B..H (cols 2..8), BOM body rows >= 6
+      if (cMin <= 8 && cMax >= 2 && rMax >= 6) {
+        out.relevant = true;
+      }
+    }
+  }
+  return out;
+}
+
+function scheduleLivePackSync(opts) {
+  opts = opts || {};
+  if (!state.inExcel || !rootBomConvertHasLiveSync()) return;
+  if (opts.allSheets) livePack.pendingAll = true;
+  if (opts.sheetId) livePack.pendingSheetIds[String(opts.sheetId)] = true;
+  if (opts.fromAe4) livePack.pendingFromAe4 = true;
+  if (opts.forceAllowance) livePack.pendingForceAllowance = true;
+
+  clearTimeout(livePack.timer);
+  livePack.timer = setTimeout(flushLivePackSync, opts.delayMs !== undefined ? opts.delayMs : 550);
+}
+
+function rootBomConvertHasLiveSync() {
+  return typeof BomConvert !== "undefined" && typeof BomConvert.syncLiveSheetsPacking === "function";
+}
+
+async function flushLivePackSync() {
+  if (!state.inExcel || !rootBomConvertHasLiveSync()) return;
+  if (state.busy || livePack.busy) {
+    clearTimeout(livePack.timer);
+    livePack.timer = setTimeout(flushLivePackSync, 450);
+    return;
+  }
+  var all = livePack.pendingAll;
+  var ids = Object.keys(livePack.pendingSheetIds);
+  var fromAe4 = livePack.pendingFromAe4;
+  var forceAllowance = livePack.pendingForceAllowance;
+  livePack.pendingAll = false;
+  livePack.pendingSheetIds = {};
+  livePack.pendingFromAe4 = false;
+  livePack.pendingForceAllowance = false;
+  if (!all && !ids.length) return;
+
+  livePack.busy = true;
+  try {
+    var nOpts = getNestOpts();
+    var res = await BomConvert.syncLiveSheetsPacking({
+      nest2D: nOpts.nest2D,
+      areaWastePct: nOpts.areaWastePct,
+      kerfMm: nOpts.kerfMm,
+      sheetIds: all ? null : ids,
+      readAllowanceFromSheet: !!fromAe4,
+      forceAllowance: !!forceAllowance,
+      silent: true
+    });
+    if (res && typeof res.allowanceFromSheet === "number" && isFinite(res.allowanceFromSheet)) {
+      var updated = clampNestOpts({
+        nest2D: nOpts.nest2D,
+        areaWastePct: res.allowanceFromSheet,
+        kerfMm: nOpts.kerfMm
+      });
+      applyNestOptsToInputs(updated, "");
+      try { localStorage.setItem(NEST_STORAGE_KEY, JSON.stringify(updated)); } catch (eS) { /* ignore */ }
+      updateNestMeta();
+    }
+  } catch (e) {
+    /* non-fatal background sync */
+  } finally {
+    livePack.busy = false;
+  }
+}
+
+async function runManualLivePackSync() {
+  if (!state.inExcel || !rootBomConvertHasLiveSync()) return;
+  state.busy = true; updateButtons();
+  homePackLog("", true);
+  try {
+    var nOpts = getNestOpts();
+    var res = await BomConvert.syncLiveSheetsPacking({
+      nest2D: nOpts.nest2D,
+      areaWastePct: nOpts.areaWastePct,
+      kerfMm: nOpts.kerfMm,
+      forceAllowance: true,
+      silent: false
+    }, homePackLog);
+    if (!res || !res.updatedSheets.length) {
+      homePackLog("All automated BOM sheets are already up to date with your 2D packing & area allowance settings.");
+    }
+  } catch (e) {
+    homePackLog("Update failed: " + (e.message || JSON.stringify(e)));
+  }
+  state.busy = false; updateButtons();
+}
+
+async function initLivePackingWatcher() {
+  if (!state.inExcel || !rootBomConvertHasLiveSync()) return;
+  try {
+    await (BomTools.runExcel || Excel.run)(async function (context) {
+      var wb = context.workbook;
+      wb.worksheets.load("items/id,items/name");
+      await context.sync();
+      var sheets = wb.worksheets.items;
+      sheets.forEach(function (ws) { ws.tables.load("items/name"); });
+      await context.sync();
+
+      var masterWs = sheets.filter(function (w) { return w.name.toLowerCase() === BomTools.MASTER.toLowerCase(); })[0];
+      if (masterWs) livePack.masterId = masterWs.id;
+
+      var handleChange = function (ev) {
+        if (!ev) return;
+        if (ev.source && String(ev.source) !== "Local") return;
+        if (ev.changeType && ev.changeType !== "RangeEdited" &&
+            ev.changeType !== "RowInserted" && ev.changeType !== "RowDeleted") return;
+        if (livePack.masterId && ev.worksheetId && String(ev.worksheetId) === String(livePack.masterId)) {
+          scheduleLivePackSync({ allSheets: true, delayMs: 800 });
+          return;
+        }
+        var hit = inspectChangedBomAddress(ev.address);
+        if (!hit.relevant) return;
+        scheduleLivePackSync({
+          sheetId: ev.worksheetId || "",
+          allSheets: !ev.worksheetId,
+          fromAe4: hit.fromAe4,
+          delayMs: 550
+        });
+      };
+
+      if (wb.worksheets.onChanged && typeof wb.worksheets.onChanged.add === "function") {
+        if (!livePack.hasWorkbookEvent) {
+          wb.worksheets.onChanged.add(handleChange);
+          await context.sync();
+          livePack.hasWorkbookEvent = true;
+          livePack.on = true;
+        }
+      } else {
+        var addedAny = false;
+        sheets.forEach(function (ws) {
+          var isBom = ws.tables.items.some(function (t) { return t.name.indexOf("bom_") === 0; });
+          if (!isBom || livePack.watchedSheetIds[ws.id]) return;
+          if (ws.onChanged && typeof ws.onChanged.add === "function") {
+            ws.onChanged.add(function (ev) {
+              ev.worksheetId = ev.worksheetId || ws.id;
+              handleChange(ev);
+            });
+            livePack.watchedSheetIds[ws.id] = true;
+            addedAny = true;
+          }
+        });
+        if (addedAny) await context.sync();
+        livePack.on = true;
+      }
+    });
+  } catch (e) { /* non-fatal on hosts without worksheet onChanged */ }
 }
 
 async function convert() {
@@ -2187,12 +2444,16 @@ async function restoreAutomated() {
   restLog("", true);
   var firstRestored = "";
   try {
+    var rNest = getNestOpts();
     var res = await BomConvert.restoreAutomatedWorkbook(restLog, {
       sheets: picked,
       materialSource: src === "global" ? "global" : (src === "saved-project" ? "project-slot" : "project-file"),
       syncLocal: src === "global",
       projectMaterials: projData,
-      removeCompiled: $("rest-drop-compiled").checked
+      removeCompiled: $("rest-drop-compiled").checked,
+      nest2D: rNest.nest2D,
+      areaWastePct: rNest.areaWastePct,
+      kerfMm: rNest.kerfMm
     });
     firstRestored = (res && res.firstSheetName) || "";
     restLog("Done! Restored " + res.restoredCount + " sheet(s) back to automated BOM format.");
@@ -2278,9 +2539,12 @@ function bootAddin(info) {
   var isExcel = !!(info && typeof Office !== "undefined" && Office.HostType && info.host === Office.HostType.Excel);
   state.inExcel = isExcel;
   loadNestOpts();
-  if ($("conv-nest-2d")) $("conv-nest-2d").onchange = saveNestOpts;
-  if ($("conv-area-waste")) $("conv-area-waste").oninput = saveNestOpts;
-  if ($("conv-kerf")) $("conv-kerf").oninput = saveNestOpts;
+  if ($("conv-nest-2d")) $("conv-nest-2d").onchange = function () { saveNestOpts("conv", true); };
+  if ($("conv-area-waste")) $("conv-area-waste").oninput = function () { saveNestOpts("conv", true); };
+  if ($("conv-kerf")) $("conv-kerf").oninput = function () { saveNestOpts("conv", true); };
+  if ($("home-nest-2d")) $("home-nest-2d").onchange = function () { saveNestOpts("home", true); };
+  if ($("home-area-waste")) $("home-area-waste").oninput = function () { saveNestOpts("home", true); };
+  if ($("home-kerf")) $("home-kerf").oninput = function () { saveNestOpts("home", true); };
   if (!isExcel) {
     $("home-wb-status").textContent = "This add-in runs inside Microsoft Excel.";
     TABS.forEach(function (t) { $("tab-" + t).onclick = function () { showTab(t); }; });
@@ -2302,6 +2566,7 @@ function bootAddin(info) {
   $("qa-mat").onclick = function () { showTab("mat"); };
   $("qa-flatten").onclick = function () { showTab("convert", { submode: "flatten" }); };
   $("qa-restore").onclick = function () { showTab("convert", { submode: "restore" }); };
+  if ($("home-pack-btn")) $("home-pack-btn").onclick = runManualLivePackSync;
   $("home-repair-btn").onclick = function () { repairWorkbook(homeRepairLog, "home-repair-sheets"); };
 
   // Add sheet
@@ -2430,6 +2695,7 @@ function bootAddin(info) {
   TABS.forEach(function (t) { $("tab-" + t).onclick = function () { showTab(t); }; });
   showTab("home");
   BomSync.watch(localLog, handleAutoSaveEvent);
+  initLivePackingWatcher();
 }
 
 if (typeof Office !== "undefined" && Office.onReady) {

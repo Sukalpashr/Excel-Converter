@@ -460,6 +460,39 @@
     return map;
   }
 
+  function extractKgm2CutsFromTableBody(bodyVals, startRow1, master) {
+    var byMat = {};
+    if (!Array.isArray(bodyVals)) return byMat;
+    for (var idx = 0; idx < bodyVals.length; idx++) {
+      var row = bodyVals[idx];
+      if (!row) continue;
+      var rawMat = row[2];
+      if (isBlank(rawMat)) continue;
+      var mat = String(rawMat).trim();
+      var info = master[rawMat] || master[mat];
+      if (!info || info.unit !== KGM2) continue;
+      var qty = Number(row[6]);
+      if (!isFinite(qty) || qty <= 0) continue;
+      var rawH = row[7];
+      var setMul = isBlank(rawH) ? 1 : Number(rawH);
+      if (!isFinite(setMul) || setMul <= 0) continue;
+      var qtyEff = qty * setMul;
+      var dVal = Number(row[3]);
+      if (!isFinite(dVal) || dVal <= 0) continue;
+      var eRaw = row[4];
+      var eStr = String(eRaw == null ? "" : eRaw).trim();
+      var eVal = eStr === "" ? NaN : Number(eRaw);
+      var key = mat.toLowerCase();
+      var list = byMat[key] || (byMat[key] = []);
+      if (eStr !== "" && isFinite(eVal) && eVal > 0) {
+        list.push({ kind: "rect", l: dVal, w: eVal, qty: qtyEff, mat: mat, row: startRow1 + idx });
+      } else if (eStr === "") {
+        list.push({ kind: "area", area: dVal, qty: qtyEff, mat: mat, row: startRow1 + idx });
+      }
+    }
+    return byMat;
+  }
+
   function buildSheetSpecs(master, packMap) {
     var seen = {}, rows = [];
     var hasPack = packMap && typeof packMap === "object";
@@ -485,6 +518,22 @@
     return rows;
   }
 
+  function livePlQtyFormula(bomName, plName, specEnd) {
+    var b = bomName, p = plName;
+    var sEnd = Math.max(54, Number(specEnd) || 54);
+    var mat = p + "[[#This Row],[Materials]]";
+    var mRow = p + "[[#This Row],[Mat Row]]";
+    var wtUnit = "INDEX(WtUnit," + mRow + ")";
+    var shtWt = "(INDEX(AreaWt," + mRow + ")*INDEX(SheetL," + mRow + ")*INDEX(SheetW," + mRow + ")/10^6)";
+    var areaExtra = "SUMIFS(" + b + "[Total Weight (kg)]," + b + "[Materials]," + mat + "," + b + '[Width],"")*N($AE$4)';
+    var rawShtCalc = "ROUNDUP(ROUND((" + p + "[[#This Row],[Consumable Wt. kg]]+" + areaExtra + ")/" + shtWt + ",6),0)";
+    var shtMin = "IFERROR(N(INDEX($AK$5:$AK$" + sEnd + ",MATCH(" + mat + ",$AH$5:$AH$" + sEnd + ",0))),0)";
+    var shtInit = "IFERROR(N(INDEX($AL$5:$AL$" + sEnd + ",MATCH(" + mat + ",$AH$5:$AH$" + sEnd + ",0))),0)";
+    var curS = p + "[[#This Row],[Consumable Wt. kg]]";
+    var shtQty = 'IFERROR(IF(' + curS + '<=0,0,IF(AND(' + shtMin + '>0,ABS(' + curS + '-' + shtInit + ')<0.01),' + shtMin + ',IF(AND(' + shtMin + '>0,' + curS + '>' + shtInit + '),MAX(' + shtMin + ',' + rawShtCalc + '),' + rawShtCalc + '))),"")';
+    return '=IF(' + mRow + '="","",IF(' + wtUnit + '="kg/m",IFERROR(ROUNDUP(ROUND(SUMIF(' + b + '[Materials],' + mat + ',' + b + '[Total Length mm])/' + p + '[[#This Row],[Length (mm)]],6),0),""),IF(' + wtUnit + '="kg/m²",' + shtQty + ',IF(OR(' + wtUnit + '="kg/each",' + wtUnit + '="kg/set"),IFERROR(ROUNDUP(ROUND(SUMPRODUCT((' + b + '[Materials]=' + mat + ')*' + b + '[Qty]*(' + b + '[Set]+(' + b + '[Set]=""))),6),0),""),""))))';
+  }
+
   /* ---------- formulas of the growing purchase list (Excel 365 dynamic SORT/UNIQUE/FILTER in hidden AB5) ---------- */
   function plFormulas(r, tot, specEnd) {
     var rng = function (c) { return "$" + c + "$5:$" + c + "$" + tot; };
@@ -500,8 +549,8 @@
     var sht = hasSpecs ? ("COUNTIF(" + SHM + ",P" + r + ")>0") : "";
     var shtSize = hasSpecs ? ("INDEX(" + SHQ + ",MATCH(P" + r + "," + SHM + ",0))") : '""';
     var shtWt = hasSpecs ? ("INDEX(" + SHW + ",MATCH(P" + r + "," + SHM + ",0))") : "0";
-    var shtMin = hasSpecs ? ("N(INDEX(" + SHK + ",MATCH(P" + r + "," + SHM + ",0)))") : "0";
-    var shtInit = hasSpecs ? ("N(INDEX(" + SHN + ",MATCH(P" + r + "," + SHM + ",0)))") : "0";
+    var shtMin = hasSpecs ? ("IFERROR(N(INDEX(" + SHK + ",MATCH(P" + r + "," + SHM + ",0))),0)") : "0";
+    var shtInit = hasSpecs ? ("IFERROR(N(INDEX(" + SHN + ",MATCH(P" + r + "," + SHM + ",0))),0)") : "0";
     var areaExtra = 'SUMIFS(' + J + ',' + C + ',P' + r + ',' + E + ',"")*N($AE$4)';
     var rawShtCalc = 'ROUNDUP(ROUND((S' + r + '+' + areaExtra + ')/' + shtWt + ',6),0)';
     var shtQty = 'IFERROR(IF(S' + r + '<=0,0,IF(AND(' + shtMin + '>0,ABS(S' + r + '-' + shtInit + ')<0.01),' + shtMin + ',IF(AND(' + shtMin + '>0,S' + r + '>' + shtInit + '),MAX(' + shtMin + ',' + rawShtCalc + '),' + rawShtCalc + '))),"")';
@@ -1710,6 +1759,10 @@
           if (job.bomT && job.data.bomRows.length) {
             job.bomBodyMeta = job.bomT.getDataBodyRange().load("rowCount");
           }
+          if (job.plT) {
+            job.plQtyCol = job.plT.columns.getItemOrNullObject("Qty (nos)");
+            job.plBodyMeta = job.plT.getDataBodyRange().load("rowCount");
+          }
         });
         await context.sync();
 
@@ -1753,7 +1806,8 @@
         var compWs = opts.removeCompiled ? wb.worksheets.getItemOrNullObject(COMPILED) : null;
         await context.sync();
 
-        // Batch E: Fix any stale formulas, enforce layout/hidden rows & delete temp old sheets
+        // Batch E: Fix any stale formulas, apply live 2D plate packing, enforce layout & delete temp old sheets
+        var restoreNestOpts = normalizeNestOpts(opts);
         pauseExcel(context);
         jobs.forEach(function (job) {
           var ws = job.restored;
@@ -1798,6 +1852,32 @@
               });
             });
             if (plChanged) job.plFormulas.formulas = plOut;
+          }
+
+          // Equip restored automated sheets with live 2D plate packing + area/ring waste allowance
+          var restCuts = extractKgm2CutsFromTableBody(
+            job.data.bomRows.map(function (r) { return ["", r.desc, r.mat, r.len, r.wid, r.thk, r.qty, r.set]; }),
+            6,
+            masterLookup
+          );
+          var restPack = computePackMap(restCuts, masterLookup, restoreNestOpts);
+          var restSpecs = buildSheetSpecs(masterLookup, restPack);
+          var restSpecEnd = Math.max(54, 4 + restSpecs.length);
+          ws.getRange("AD4").copyFrom("AD1", "Formats");
+          ws.getRange("AE4").copyFrom("AE1", "Formats");
+          ws.getRange("AE4").format.fill.clear();
+          ws.getRange("AD4:AE4").values = [["Area/Ring Extra Allowance:", restoreNestOpts.areaWastePct / 100]];
+          ws.getRange("AE4").numberFormat = [["0%"]];
+          if (restSpecs.length) {
+            ws.getRange("AH4:AL4").values = [["Sheet Material", "Sheet Size", "Sheet Weight (kg)", "Packed Min Sheets", "Initial Net Wt (kg)"]];
+            ws.getRange("AH5:AL" + (4 + restSpecs.length)).values = restSpecs;
+            ws.getRange("AH:AL").columnHidden = true;
+          }
+          if (plName && job.plBodyMeta && job.plBodyMeta.rowCount > 0) {
+            var qFormula = livePlQtyFormula(bomName, plName, restSpecEnd);
+            var qRows = new Array(job.plBodyMeta.rowCount);
+            for (var qr = 0; qr < qRows.length; qr++) qRows[qr] = [qFormula];
+            ws.getRange("R6:R" + (5 + qRows.length)).formulas = qRows;
           }
 
           ws.getRange("5:5").rowHidden = true;
@@ -2345,14 +2425,199 @@
     return warnings;
   }
 
+  function specsEqual(oldRows, newRows) {
+    if (!Array.isArray(oldRows) || oldRows.length < newRows.length) return false;
+    for (var i = 0; i < newRows.length; i++) {
+      var a = oldRows[i] || [], b = newRows[i] || [];
+      if (String(a[0] == null ? "" : a[0]) !== String(b[0] == null ? "" : b[0])) return false;
+      if (String(a[1] == null ? "" : a[1]) !== String(b[1] == null ? "" : b[1])) return false;
+      if (Math.abs((Number(a[2]) || 0) - (Number(b[2]) || 0)) > 1e-4) return false;
+      if ((Number(a[3]) || 0) !== (Number(b[3]) || 0)) return false;
+      if (Math.abs((Number(a[4]) || 0) - (Number(b[4]) || 0)) > 1e-4) return false;
+    }
+    for (var j = newRows.length; j < oldRows.length; j++) {
+      var rem = oldRows[j] || [];
+      if (!isBlank(rem[0]) || !isBlank(rem[3])) return false;
+    }
+    return true;
+  }
+
+  /* Live pre-flatten 2D sheet packing for automated BOM sheets (bom_ / pl_ tables).
+   * Safe for background onChanged edits (delayForCellEdit: true, zero selection/cursor disruption). */
+  async function syncLiveSheetsPacking(opts, log) {
+    opts = opts || {};
+    log = log || function () {};
+    var nOpts = normalizeNestOpts(opts);
+    var idSet = null;
+    if (Array.isArray(opts.sheetIds) && opts.sheetIds.length) {
+      idSet = {};
+      opts.sheetIds.forEach(function (id) { if (id) idSet[String(id)] = true; });
+    }
+    var nameSet = null;
+    if (Array.isArray(opts.sheetNames) && opts.sheetNames.length) {
+      nameSet = {};
+      opts.sheetNames.forEach(function (n) { if (n) nameSet[String(n).trim().toLowerCase()] = true; });
+    }
+
+    var result = { updatedSheets: [], adjustments: [], warnings: [], allowanceFromSheet: null };
+
+    await runExcel(async function (context) {
+      var wb = context.workbook;
+      wb.worksheets.load("items/id,items/name,items/visibility");
+      await context.sync();
+
+      var allSheets = wb.worksheets.items;
+      var masterWs = allSheets.filter(function (w) { return w.name.toLowerCase() === MASTER.toLowerCase(); })[0];
+      if (!masterWs) return;
+
+      allSheets.forEach(function (ws) { ws.tables.load("items/name"); });
+      await context.sync();
+
+      var tblMat = masterWs.tables.items.filter(function (t) { return t.name === "tblMat"; })[0];
+      if (!tblMat) return;
+
+      var bomSheets = filterBomSheets(allSheets);
+      if (idSet) {
+        bomSheets = bomSheets.filter(function (ws) { return !!idSet[String(ws.id)]; });
+      }
+      if (nameSet) {
+        bomSheets = bomSheets.filter(function (ws) { return !!nameSet[String(ws.name).trim().toLowerCase()]; });
+      }
+      if (!bomSheets.length) return;
+
+      var matHdr = tblMat.getHeaderRowRange().load("values");
+      var matBody = tblMat.getDataBodyRange().load("values");
+      await context.sync();
+
+      var master = parseMasterFromRanges(matHdr.values, matBody.values);
+      var baseSpecs = buildSheetSpecs(master);
+      var specEnd = Math.max(54, 4 + baseSpecs.length);
+
+      var loads = bomSheets.map(function (ws) {
+        var bomT = ws.tables.items.filter(function (t) { return t.name.indexOf("bom_") === 0; })[0];
+        var plT = ws.tables.items.filter(function (t) { return t.name.indexOf("pl_") === 0; })[0];
+        var plQtyCol = plT ? plT.columns.getItemOrNullObject("Qty (nos)") : null;
+        return {
+          ws: ws,
+          bomT: bomT,
+          plT: plT,
+          bomVals: bomT ? bomT.getDataBodyRange().load("values") : null,
+          plQtyRange: plQtyCol ? plQtyCol.getDataBodyRange().load(["formulas", "rowCount"]) : null,
+          ad4: ws.getRange("AD4:AE4").load("values"),
+          specs: ws.getRange("AH4:AL" + specEnd).load("values")
+        };
+      });
+      await context.sync();
+
+      var changedSheets = [];
+      pauseExcel(context);
+      loads.forEach(function (L) {
+        if (!L.bomT || !L.bomVals) return;
+
+        var sheetOpts = nOpts;
+        var ad4Label = String((L.ad4.values[0] && L.ad4.values[0][0]) || "").trim();
+        var ae4Val = L.ad4.values[0] ? L.ad4.values[0][1] : "";
+        var ae4IsNum = typeof ae4Val === "number" && isFinite(ae4Val) && ae4Val >= 0;
+        if (opts.readAllowanceFromSheet && ad4Label === "Area/Ring Extra Allowance:" && ae4IsNum) {
+          var pctFromSheet = Math.round(ae4Val * 1000) / 10;
+          sheetOpts = normalizeNestOpts({ nest2D: nOpts.nest2D, areaWastePct: pctFromSheet, kerfMm: nOpts.kerfMm });
+          result.allowanceFromSheet = sheetOpts.areaWastePct;
+        } else if (!opts.forceAllowance && ad4Label === "Area/Ring Extra Allowance:" && ae4IsNum) {
+          var pctExisting = Math.round(ae4Val * 1000) / 10;
+          sheetOpts = normalizeNestOpts({ nest2D: nOpts.nest2D, areaWastePct: pctExisting, kerfMm: nOpts.kerfMm });
+        }
+
+        var cutsByMat = extractKgm2CutsFromTableBody(L.bomVals.values, 6, master);
+        var packMap = computePackMap(cutsByMat, master, sheetOpts);
+        var sheetSpecs = buildSheetSpecs(master, packMap);
+
+        Object.keys(packMap).forEach(function (k) {
+          var pk = packMap[k];
+          if (pk.oversizedWarnings && pk.oversizedWarnings.length) {
+            pk.oversizedWarnings.forEach(function (w) { result.warnings.push(L.ws.name + ": " + w); });
+          }
+          if (pk.sheets > pk.rawWeightSheets) {
+            result.adjustments.push({ sheet: L.ws.name, mat: pk.mat, from: pk.rawWeightSheets, to: pk.sheets });
+          }
+        });
+
+        var hasPlQty = !!(L.plT && L.plQtyRange && !L.plQtyRange.isNullObject && L.plQtyRange.rowCount > 0);
+        var curF = hasPlQty && L.plQtyRange.formulas[0] ? String(L.plQtyRange.formulas[0][0] || "") : "";
+        var expectedSpecRef = "$AK$5:$AK$" + specEnd;
+        var needFormulaUpgrade = hasPlQty && (curF.indexOf(expectedSpecRef) < 0 || curF.indexOf("$AE$4") < 0);
+
+        var wantFrac = sheetOpts.areaWastePct / 100;
+        var needAe4 = ad4Label !== "Area/Ring Extra Allowance:" || !ae4IsNum || Math.abs(ae4Val - wantFrac) > 1e-4;
+
+        var oldBody = (L.specs.values || []).slice(1);
+        var needSpecs = !specsEqual(oldBody, sheetSpecs);
+
+        if (!needFormulaUpgrade && !needAe4 && !needSpecs) return;
+
+        if (needAe4) {
+          L.ws.getRange("AD4").copyFrom("AD1", "Formats");
+          L.ws.getRange("AE4").copyFrom("AE1", "Formats");
+          L.ws.getRange("AE4").format.fill.clear();
+          L.ws.getRange("AD4:AE4").values = [["Area/Ring Extra Allowance:", wantFrac]];
+          L.ws.getRange("AE4").numberFormat = [["0%"]];
+        }
+
+        if (needSpecs || needFormulaUpgrade) {
+          L.ws.getRange("AH4:AL4").values = [["Sheet Material", "Sheet Size", "Sheet Weight (kg)", "Packed Min Sheets", "Initial Net Wt (kg)"]];
+          if (sheetSpecs.length) {
+            L.ws.getRange("AH5:AL" + (4 + sheetSpecs.length)).values = sheetSpecs;
+          }
+          if (4 + sheetSpecs.length < specEnd) {
+            L.ws.getRange("AH" + (5 + sheetSpecs.length) + ":AL" + specEnd).clear("Contents");
+          }
+          L.ws.getRange("AH:AL").columnHidden = true;
+        }
+
+        if (needFormulaUpgrade) {
+          var qFormula = livePlQtyFormula(L.bomT.name, L.plT.name, specEnd);
+          var qRows = new Array(L.plQtyRange.rowCount);
+          for (var qi = 0; qi < qRows.length; qi++) qRows[qi] = [qFormula];
+          L.plQtyRange.formulas = qRows;
+        }
+
+        changedSheets.push(L.ws);
+        result.updatedSheets.push(L.ws.name);
+      });
+
+      if (changedSheets.length) {
+        await context.sync();
+        try {
+          changedSheets.forEach(function (ws) {
+            if (typeof ws.calculate === "function") ws.calculate(true);
+          });
+          wb.application.calculate(Excel.CalculationType.full);
+          await context.sync();
+        } catch (eCalc) { /* ignore on older hosts */ }
+      }
+    });
+
+    if (result.updatedSheets.length && !opts.silent) {
+      log("Updated 2D sheet packing on " + result.updatedSheets.length + " BOM sheet(s): " + result.updatedSheets.join(", "));
+      result.adjustments.forEach(function (a) {
+        log(a.sheet + ": " + a.mat + " adjusted from " + a.from + " to " + a.to + " sheet(s).");
+      });
+      result.warnings.forEach(function (w) { log("WARNING: " + w); });
+    }
+    return result;
+  }
+
   var api = {
     convertWorkbook: convertWorkbook,
     restoreAutomatedWorkbook: restoreAutomatedWorkbook,
     inspectWorkbook: inspectWorkbook,
     repairGrowingNames: repairGrowingNames,
+    syncLiveSheetsPacking: syncLiveSheetsPacking,
+    livePlQtyFormula: livePlQtyFormula,
     plFormulas: plFormulas,
     areaWeightFormula: areaWeightFormula,
     buildSheetSpecs: buildSheetSpecs,
+    extractKgm2CutsFromTableBody: extractKgm2CutsFromTableBody,
+    computePackMap: computePackMap,
     packMaterialSheets: packMaterialSheets,
     normalizeNestOpts: normalizeNestOpts,
     ab5Formula: ab5Formula,

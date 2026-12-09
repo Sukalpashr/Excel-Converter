@@ -241,6 +241,24 @@
     var prev = rowNum - 1;
     return '=IF(ROW()=$M$4+1,SUM(J$5:J' + prev + '),IF(' + bomName + '[[#This Row],[Mat Row]]="","",IF(INDEX(WtUnit,' + bomName + '[[#This Row],[Mat Row]])="kg/m",' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*' + bomName + '[[#This Row],[Length]]/1000*INDEX(LinWt,' + bomName + '[[#This Row],[Mat Row]]),IF(INDEX(WtUnit,' + bomName + '[[#This Row],[Mat Row]])="kg/m²",' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*IF(ISNUMBER(' + bomName + '[[#This Row],[Length]]),IF(ISNUMBER(' + bomName + '[[#This Row],[Width]]),' + bomName + '[[#This Row],[Length]]*' + bomName + '[[#This Row],[Width]]/10^6,' + bomName + '[[#This Row],[Length]]/10^6),0)*INDEX(AreaWt,' + bomName + '[[#This Row],[Mat Row]]),' + bomName + '[[#This Row],[Qty]]*IF(' + bomName + '[[#This Row],[Set]]="",1,' + bomName + '[[#This Row],[Set]])*INDEX(PieceWt,' + bomName + '[[#This Row],[Mat Row]])))))';
   }
+  function canonicalPlQtyFormula(bomName, plName, specEnd) {
+    if (root.BomConvert && typeof root.BomConvert.livePlQtyFormula === "function") {
+      return root.BomConvert.livePlQtyFormula(bomName, plName, specEnd);
+    }
+    var b = bomName, p = plName;
+    var sEnd = Math.max(54, Number(specEnd) || 54);
+    var mat = p + "[[#This Row],[Materials]]";
+    var mRow = p + "[[#This Row],[Mat Row]]";
+    var wtUnit = "INDEX(WtUnit," + mRow + ")";
+    var shtWt = "(INDEX(AreaWt," + mRow + ")*INDEX(SheetL," + mRow + ")*INDEX(SheetW," + mRow + ")/10^6)";
+    var areaExtra = "SUMIFS(" + b + "[Total Weight (kg)]," + b + "[Materials]," + mat + "," + b + '[Width],"")*N($AE$4)';
+    var rawShtCalc = "ROUNDUP(ROUND((" + p + "[[#This Row],[Consumable Wt. kg]]+" + areaExtra + ")/" + shtWt + ",6),0)";
+    var shtMin = "IFERROR(N(INDEX($AK$5:$AK$" + sEnd + ",MATCH(" + mat + ",$AH$5:$AH$" + sEnd + ",0))),0)";
+    var shtInit = "IFERROR(N(INDEX($AL$5:$AL$" + sEnd + ",MATCH(" + mat + ",$AH$5:$AH$" + sEnd + ",0))),0)";
+    var curS = p + "[[#This Row],[Consumable Wt. kg]]";
+    var shtQty = 'IFERROR(IF(' + curS + '<=0,0,IF(AND(' + shtMin + '>0,ABS(' + curS + '-' + shtInit + ')<0.01),' + shtMin + ',IF(AND(' + shtMin + '>0,' + curS + '>' + shtInit + '),MAX(' + shtMin + ',' + rawShtCalc + '),' + rawShtCalc + '))),"")';
+    return '=IF(' + mRow + '="","",IF(' + wtUnit + '="kg/m",IFERROR(ROUNDUP(ROUND(SUMIF(' + b + '[Materials],' + mat + ',' + b + '[Total Length mm])/' + p + '[[#This Row],[Length (mm)]],6),0),""),IF(' + wtUnit + '="kg/m²",' + shtQty + ',IF(OR(' + wtUnit + '="kg/each",' + wtUnit + '="kg/set"),IFERROR(ROUNDUP(ROUND(SUMPRODUCT((' + b + '[Materials]=' + mat + ')*' + b + '[Qty]*(' + b + '[Set]+(' + b + '[Set]=""))),6),0),""),""))))';
+  }
 
   /* ---------------- Master table & Named Ranges + Validation ---------------- */
   async function openMaster(context) {
@@ -994,6 +1012,7 @@
     var rA6 = ws.getRange("A6").load("formulas");
     var rJ6 = ws.getRange("J6").load("formulas");
     var rO6 = plT ? ws.getRange("O6").load("formulas") : null;
+    var rR6 = plT ? ws.getRange("R6").load("formulas") : null;
     var bomMeta = bomT.getDataBodyRange().load("rowCount");
     var plMeta = plT ? plT.getDataBodyRange().load("rowCount") : null;
     var bomBody = (opts.srcBomName && opts.srcBomName !== bomName) ? bomT.getDataBodyRange().load("formulas") : null;
@@ -1082,6 +1101,16 @@
           plSnOut[pIdx] = ['=IF([@[Mat Row]]="","",N(O' + (5 + pIdx) + ')+1)'];
         }
         ws.getRange("O6:O" + (5 + plRows)).formulas = plSnOut;
+      }
+      if (rR6 && plName && plRows > 0) {
+        var fR6 = String(rR6.formulas[0][0] || "");
+        if (!isFormula(fR6) || fR6.indexOf("$AK$5:") < 0 || fR6.indexOf("$AE$4") < 0 ||
+            fR6.indexOf(plName + "[") < 0 || fR6.indexOf(bomName + "[") < 0 || fR6.indexOf("#REF!") >= 0) {
+          var liveR = canonicalPlQtyFormula(bomName, plName, 54);
+          var plQtyOut = new Array(plRows);
+          for (var rqIdx = 0; rqIdx < plRows; rqIdx++) plQtyOut[rqIdx] = [liveR];
+          ws.getRange("R6:R" + (5 + plRows)).formulas = plQtyOut;
+        }
       }
     }
 
@@ -1242,6 +1271,7 @@
     }
     var count = 0;
     var lastVisibleSheet = "";
+    var repairedNames = [];
     await runExcel(async function (context) {
       var wb = context.workbook;
       var prevCalcMode = null;
@@ -1273,6 +1303,7 @@
           pauseExcel(context);
           await repairBomSheet(context, wb, ws, matInfo, { resyncFormulas: true }, log);
           if (ws.visibility === "Visible") lastVisibleSheet = ws.name;
+          repairedNames.push(ws.name);
           count++;
         }
       } finally {
@@ -1282,6 +1313,14 @@
         } catch (e) { /* ignore */ }
       }
     });
+    if (repairedNames.length && root.BomConvert && typeof root.BomConvert.syncLiveSheetsPacking === "function") {
+      try {
+        await root.BomConvert.syncLiveSheetsPacking(
+          Object.assign({ sheetNames: repairedNames, forceAllowance: !!opts.forceAllowance }, opts.nestOpts || {}),
+          log
+        );
+      } catch (ePack) { /* non-fatal */ }
+    }
     log("Repaired " + count + " BOM sheet(s) and Master named ranges.");
     return { sheetsRepaired: count, lastVisibleSheet: lastVisibleSheet };
   }
@@ -1507,6 +1546,14 @@
         result.name = newName;
       }
     });
+    if (result.name && root.BomConvert && typeof root.BomConvert.syncLiveSheetsPacking === "function") {
+      try {
+        await root.BomConvert.syncLiveSheetsPacking(
+          Object.assign({ sheetNames: [result.name], forceAllowance: true, silent: true }, opts.nestOpts || {}),
+          log
+        );
+      } catch (ePack) { /* non-fatal */ }
+    }
     return result;
   }
 
@@ -1686,7 +1733,7 @@
     _recalculateWorkbook: recalculateWorkbook,
     _refreshAllBomDropdownsIfRangeBased: refreshAllBomDropdownsIfRangeBased,
     _replaceTableRef: replaceTableRef,
-    _canonical: { O2: canonicalO2, M4: canonicalM4, AB4: canonicalAB4, AD2: canonicalAD2 },
+    _canonical: { O2: canonicalO2, M4: canonicalM4, AB4: canonicalAB4, AD2: canonicalAD2, plQty: canonicalPlQtyFormula },
     inspectSheets: inspectSheets, addBomSheet: addBomSheet, repairWorkbook: repairWorkbook,
     finalizeSheetView: finalizeSheetView,
     listMaterials: listMaterials, addMaterial: addMaterial, updateMaterial: updateMaterial,
